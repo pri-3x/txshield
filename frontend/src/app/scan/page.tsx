@@ -1,5 +1,5 @@
 import type { Metadata } from "next";
-import { Notice, PageHeader } from "@/components/ui";
+import { Notice, PageHeader, Underlined, Wrap } from "@/components/ui";
 import { KNOWN_CHAINS } from "@/lib/format";
 import { txshield } from "@/lib/txshield";
 import { Scanner } from "./Scanner";
@@ -23,10 +23,26 @@ export default async function ScanPage({ searchParams }: { searchParams: Promise
     ...KNOWN_CHAINS.filter((c) => !configured.includes(c.id)).map((c) => ({ id: c.id, name: c.name, rpc: false })),
   ];
   return (
-    <div className="space-y-4">
-      <PageHeader title="Transaction scanner" subtitle="Analyze a transaction before signing it. Nothing is signed or broadcast. Chains without an RPC endpoint are analyzed offline (no simulation)." />
-      {!reachable && <Notice tone="critical" title="The TxShield API is not reachable; analysis requests will fail." />}
+    <>
+      <Wrap>
+        <PageHeader
+          title="Check a request"
+          rest={
+            <>
+              before you <Underlined>sign it.</Underlined>
+            </>
+          }
+          lead="TxShield runs a transaction on a private copy of the chain, or reads the message you are asked to sign, and tells you what could leave the wallet. Nothing is signed or sent."
+        />
+        {!reachable && (
+          <div className="mb-8">
+            <Notice tone="high" title="The TxShield API is not reachable">
+              Checks will fail until it is running again.
+            </Notice>
+          </div>
+        )}
+      </Wrap>
       <Scanner chains={chains} initialHash={initialHash} initialChain={initialChain} />
-    </div>
+    </>
   );
 }

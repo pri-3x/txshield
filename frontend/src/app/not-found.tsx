@@ -1,13 +1,21 @@
 import Link from "next/link";
+import { connection } from "next/server";
+import { PageHeader, Wrap, btnPrimary, btnSecondary } from "@/components/ui";
 
-export default function NotFound() {
+export default async function NotFound() {
+  // Render per request: a prebuilt page has no CSP nonce, so its scripts would be blocked.
+  await connection();
   return (
-    <div className="space-y-2">
-      <h1 className="text-2xl font-semibold text-ink">Not found</h1>
-      <p className="text-ink-2">The page or analysis does not exist, or the analysis has expired under the server&apos;s retention policy.</p>
-      <Link href="/" className="text-accent-ink hover:underline">
-        Back to the dashboard
-      </Link>
-    </div>
+    <Wrap>
+      <PageHeader title="There is" rest="nothing here." lead="The page or report does not exist, or the report has expired under this server's retention policy." />
+      <div className="flex flex-wrap gap-2">
+        <Link href="/analyses" className={btnPrimary}>
+          See history
+        </Link>
+        <Link href="/scan" className={btnSecondary}>
+          Check a transaction
+        </Link>
+      </div>
+    </Wrap>
   );
 }

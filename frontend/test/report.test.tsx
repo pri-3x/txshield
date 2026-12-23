@@ -1,9 +1,13 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
-import type { RiskReport } from "@txshield/sdk";
-import { SecurityReport } from "@/components/report";
+import type { AnalysisStats, RiskReport } from "@txshield/sdk";
+import { SecurityReport, SignatureSecurityReport } from "@/components/report";
+import { describe as describeRow } from "@/components/AnalysesList";
 import { BarChart } from "@/components/BarChart";
+import { RiskDistribution } from "@/components/RiskDistribution";
+import type { SignatureReport } from "@txshield/sdk";
+import { BATCH, PERMIT, SIGN_IN, WRONG_SITE } from "./fixtures";
 
 afterEach(cleanup);
 
@@ -55,9 +59,10 @@ describe("SecurityReport", () => {
     render(<SecurityReport report={fixture} />);
     expect(screen.getByText("89")).toBeTruthy();
     expect(screen.getAllByText(/Critical/).length).toBeGreaterThan(0);
-    expect(screen.getByText("Findings · 2")).toBeTruthy();
-    expect(screen.getByText("Approval to a flagged spender")).toBeTruthy();
-    expect(screen.getAllByText(/Unlimited \(2²⁵⁶−1\)/).length).toBeGreaterThanOrEqual(2); // decoded param + approvals table
+    expect(screen.getByRole("heading", { name: "Why it scored 89" })).toBeTruthy();
+    expect(screen.getByText("2 findings, most serious first")).toBeTruthy();
+    expect(screen.getAllByText("Approval to a flagged spender").length).toBeGreaterThan(0);
+    expect(screen.getAllByText(/Unlimited \(2²⁵⁶−1\)/).length).toBeGreaterThanOrEqual(2); // decoded param + permissions table
     expect(screen.getByText(/contract facts were not checked/)).toBeTruthy();
   });
 
@@ -76,9 +81,14 @@ describe("SecurityReport", () => {
     // The only allowed mentions of "safe" are explicit non-guarantees.
     const remaining = text
       .replace(fixture.disclaimer, "")
-      .replace("This does not mean the transaction is safe", "")
-      .replace("not how sure TxShield is that the transaction is safe", "");
+      .replace("This does not mean the transaction is safe", "");
+
     expect(remaining).not.toMatch(/\bsafe\b/i);
+  });
+
+  it("uses no inline styles, which the CSP would block", () => {
+    const { container } = render(<SecurityReport report={fixture} stored />);
+    expect(container.querySelectorAll("[style]")).toHaveLength(0);
   });
 
   it("has no detectable accessibility violations", async () => {
@@ -87,13 +97,80 @@ describe("SecurityReport", () => {
   });
 });
 
-describe("BarChart", () => {
-  it("labels every bar and offers a table view", async () => {
-    const { container } = render(<BarChart title="Analyses by risk category" bars={[{ label: "Low observed risk", value: 7 }, { label: "Critical", value: 0 }]} />);
-    const svg = container.querySelector("svg")!;
-    expect(svg.getAttribute("aria-label")).toBe("Analyses by risk category: Low observed risk 7, Critical 0");
+describe("charts", () => {
+  it("RiskDistribution names and counts every band, including empty ones", async () => {
+    const stats = { total: 8, highRisk: 1, byCategory: { low: 7, critical: 1 }, byChain: { "1": 8 } } as unknown as AnalysisStats;
+    const { container } = render(<RiskDistribution stats={stats} />);
+    expect(screen.getByRole("img").getAttribute("aria-label")).toBe("Analyses by risk band: Low 7, Moderate 0, Elevated 0, High 0, Critical 1");
+    expect(container.querySelectorAll("dl > div")).toHaveLength(5);
+    expect(container.querySelectorAll("svg rect")).toHaveLength(2);
+    expect(container.querySelectorAll("[style]")).toHaveLength(0); // CSP: no inline styles
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("BarChart is a table with a bar per row", async () => {
+    const { container } = render(<BarChart title="Analyses by network" bars={[{ label: "Ethereum", value: 7 }, { label: "Base", value: 0 }]} />);
+    expect(screen.getByRole("table", { name: "Analyses by network" })).toBeTruthy();
     expect(container.querySelectorAll("table tbody tr")).toHaveLength(2);
     expect(container.querySelectorAll("[style]")).toHaveLength(0); // CSP: no inline styles
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe("SignatureSecurityReport", () => {
+  it("shows a permit as something that can be taken later", () => {
+    render(<SignatureSecurityReport report={PERMIT} />);
+    expect(screen.getByRole("heading", { name: "What signing this allows" })).toBeTruthy();
+    expect(screen.getByText("Unlimited", { selector: "p" })).toBeTruthy();
+    expect(screen.getAllByText("Flagged").length).toBeGreaterThan(0);
+    expect(screen.getByText("Everything you would sign")).toBeTruthy();
+    expect(screen.queryByRole("heading", { name: "What you would sign" })).toBeNull();
+  });
+
+  it("shows the text of a message that moves nothing", () => {
+    render(<SignatureSecurityReport report={WRONG_SITE} />);
+    expect(screen.getByRole("heading", { name: "What you would sign" })).toBeTruthy();
+    expect(screen.getByRole("region", { name: "Message text" }).textContent).toContain("app.example.org wants you to sign in");
+    expect(screen.queryByRole("heading", { name: "What signing this allows" })).toBeNull();
+  });
+
+  it("escapes what the site wrote", () => {
+    const evil = structuredClone(SIGN_IN) as SignatureReport;
+    evil.signature.text = "<img src=x onerror=alert(1)>\u202egnp";
+    const { container } = render(<SignatureSecurityReport report={evil} />);
+    expect(container.querySelector("img")).toBeNull();
+    expect(container.textContent).toContain("\\u202egnp");
+  });
+
+  it("includes the transaction behind a multisig approval", () => {
+    const r = { ...structuredClone(SIGN_IN), transaction: BATCH } as SignatureReport;
+    r.signature.kind = "safe_transaction";
+    render(<SignatureSecurityReport report={r} />);
+    expect(screen.getByRole("heading", { name: "What happens to the multisig" })).toBeTruthy();
+    expect(screen.getByRole("heading", { name: "The transaction this approves" })).toBeTruthy();
+  });
+
+  it("has no detectable accessibility violations", async () => {
+    for (const r of [PERMIT, SIGN_IN]) {
+      const { container, unmount } = render(<SignatureSecurityReport report={r} />);
+      expect(await axeViolations(container)).toEqual([]);
+      unmount();
+    }
+  });
+});
+
+describe("a batch", () => {
+  it("counts its calls instead of naming the wallet as the target", () => {
+    render(<SecurityReport report={BATCH} />);
+    expect(screen.getByText("2 in one batch")).toBeTruthy();
+    expect(screen.queryByText("Function")).toBeNull();
+    expect(screen.getByText("Sends").nextElementSibling?.textContent).toBe("0.01 ETH");
+  });
+
+  it("is not listed as a new contract, although history has no target for it", () => {
+    const row = (over: object) => describeRow({ chainId: 1, kind: "contract_call", ...over }).what;
+    expect(row({ method: "executeBatch((address,uint256,bytes)[])" })).toBe("Several calls in one batch");
+    expect(row({ kind: "native_transfer" })).toBe("ETH transfer to itself");
+    expect(row({ kind: "contract_creation" })).toBe("New contract");
   });
 });

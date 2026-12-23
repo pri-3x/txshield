@@ -69,6 +69,19 @@ export function formatDateTime(iso: string): string {
   return d.toISOString().replace("T", " ").slice(0, 19) + " UTC";
 }
 
+/** "just now", "5 min ago", "3 h ago", "2 days ago"; older dates as a date. */
+export function timeAgo(iso: string, now = Date.now()): string {
+  const t = new Date(iso).getTime();
+  if (Number.isNaN(t)) return iso;
+  const min = Math.floor((now - t) / 60_000);
+  if (min < 1) return "just now";
+  if (min < 60) return `${min} min ago`;
+  if (min < 24 * 60) return `${Math.floor(min / 60)} h ago`;
+  const days = Math.floor(min / (24 * 60));
+  if (days < 14) return days === 1 ? "yesterday" : `${days} days ago`;
+  return new Date(t).toISOString().slice(0, 10);
+}
+
 /**
  * Makes invisible and direction-changing characters visible. Chain data
  * (revert strings, decoded string arguments, reputation reasons) can carry

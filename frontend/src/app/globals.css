@@ -1,116 +1,439 @@
 @import "tailwindcss";
 
-/* Analyst console theme (dark). Contrast was computed for every text pair
-   (WCAG AA: >= 4.5:1 for text, >= 3:1 for the chart bar against panels):
-   ink-3 on panel 7.2:1, every tag 7.1:1 or more, white on button 8.2:1. */
+/*
+ * Dark glass over a slow glow: near-black page, petrol light top left, gold
+ * bottom right, panels of tinted glass, serif headlines.
+ *
+ * Two colour rules:
+ * - Teal is for what you can act on (buttons, the current tab, focus). It is
+ *   never used for a result, because green next to a verdict reads as "safe",
+ *   and TxShield never says that.
+ * - Yellow to red mean risk and nothing else. "Low" has no colour.
+ *
+ * Contrast is computed against the lightest spot a panel can have over the
+ * glow (--glass-top), so every text pair is at least 4.5:1 everywhere.
+ */
 :root {
   color-scheme: dark;
-  --page: #0b0e13;
-  --surface: #12161d; /* panels */
-  --surface-2: #181e27; /* inputs, hover, nested blocks */
-  --line: #262e3a;
-  --line-2: #1c222c; /* row separators */
-  --ink: #e6eaf0;
-  --ink-2: #c1c9d4;
-  --ink-3: #9aa4b2;
-  --accent: #7cb4ff;
-  --accent-ink: #8fc0ff;
-  --btn: #1f4f8f;
-  --btn-hover: #2b65b0;
-  --bar: #3987e5;
-  --focus: #8fc0ff;
 
-  /* Status: marker (fill), ink (text) and tag background. */
-  --good: #34c77b;
-  --good-ink: #6ee7a0;
-  --good-bg: #0f2e1f;
-  --warning: #f5a524;
-  --warning-ink: #ffc266;
-  --warning-bg: #3a2a0c;
-  --serious: #f0743e;
-  --serious-ink: #ffa77a;
-  --serious-bg: #3a1f12;
-  --critical: #e5484d;
-  --critical-ink: #ff8a80;
-  --critical-bg: #3a1418;
-  --neutral-ink: #b4becc;
-  --neutral-bg: #1e2633;
+  --page: #07090c;
+  --glass-top: #2a3335;
+  --sunk: #0b0e12;
+  --line: rgb(255 255 255 / 0.09);
+  --line-strong: #667277;
+  --ink: #f4f7f5;
+  --ink-2: #ccd3d5;
+  --ink-3: #a3adb0;
 
-  /* Evidence source. */
-  --fact-ink: #8cc2ff;
-  --fact-bg: #0f2a44;
-  --heur-ink: #c5b3ff;
-  --heur-bg: #2a2140;
-  --ext-ink: #7ee0c3;
-  --ext-bg: #0e2e2a;
+  --teal: 47 180 163;
+  --accent: #7fe3cf;
+  --on-accent: #06110f;
+
+  /* Per risk band: rgb for glows and tints, a solid mark, readable text. */
+  --low: 176 188 192;
+  --low-mark: #a4afb3;
+  --low-ink: #dfe5e6;
+  --moderate: 240 196 58;
+  --moderate-mark: #f0c43a;
+  --moderate-ink: #fbdf85;
+  --elevated: 240 142 54;
+  --elevated-mark: #f08e36;
+  --elevated-ink: #ffc592;
+  --high: 242 92 40;
+  --high-mark: #f4692f;
+  --high-ink: #ffb79c;
+  --critical: 240 42 78;
+  --critical-mark: #f2405a;
+  --critical-ink: #ffb6c1;
+
+  --spec: linear-gradient(135deg, rgb(255 255 255 / 0.115) 0%, rgb(255 255 255 / 0.04) 26%, rgb(255 255 255 / 0) 52%, rgb(var(--teal) / 0.05) 100%);
+  --rim: inset 0 1px 0 rgb(255 255 255 / 0.15), inset 0 18px 30px -26px rgb(255 255 255 / 0.2), inset 0 -1px 0 rgb(0 0 0 / 0.3);
+  --drop: 0 1px 1px rgb(0 0 0 / 0.22), 0 22px 44px -22px rgb(0 0 0 / 0.72);
 }
 
 @theme inline {
   --color-page: var(--page);
-  --color-surface: var(--surface);
-  --color-surface-2: var(--surface-2);
+  --color-sunk: var(--sunk);
   --color-line: var(--line);
-  --color-line-2: var(--line-2);
+  --color-line-strong: var(--line-strong);
   --color-ink: var(--ink);
   --color-ink-2: var(--ink-2);
   --color-ink-3: var(--ink-3);
   --color-accent: var(--accent);
-  --color-accent-ink: var(--accent-ink);
-  --color-btn: var(--btn);
-  --color-btn-hover: var(--btn-hover);
-  --color-good: var(--good);
-  --color-warning: var(--warning);
-  --color-serious: var(--serious);
-  --color-critical: var(--critical);
-  --color-good-ink: var(--good-ink);
-  --color-warning-ink: var(--warning-ink);
-  --color-serious-ink: var(--serious-ink);
+  --color-on-accent: var(--on-accent);
+
+  --color-low-mark: var(--low-mark);
+  --color-low-ink: var(--low-ink);
+  --color-moderate-mark: var(--moderate-mark);
+  --color-moderate-ink: var(--moderate-ink);
+  --color-elevated-mark: var(--elevated-mark);
+  --color-elevated-ink: var(--elevated-ink);
+  --color-high-mark: var(--high-mark);
+  --color-high-ink: var(--high-ink);
+  --color-critical-mark: var(--critical-mark);
   --color-critical-ink: var(--critical-ink);
-  --color-neutral-ink: var(--neutral-ink);
-  --color-good-bg: var(--good-bg);
-  --color-warning-bg: var(--warning-bg);
-  --color-serious-bg: var(--serious-bg);
-  --color-critical-bg: var(--critical-bg);
-  --color-neutral-bg: var(--neutral-bg);
-  --color-fact-ink: var(--fact-ink);
-  --color-fact-bg: var(--fact-bg);
-  --color-heur-ink: var(--heur-ink);
-  --color-heur-bg: var(--heur-bg);
-  --color-ext-ink: var(--ext-ink);
-  --color-ext-bg: var(--ext-bg);
-  --font-sans: "Inter", ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
-  --font-mono: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+
+  --font-sans: var(--font-geist), ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, "Helvetica Neue", Arial, sans-serif;
+  --font-mono: var(--font-geist-mono), ui-monospace, SFMono-Regular, Menlo, Consolas, "Liberation Mono", monospace;
+  --font-serif: var(--font-instrument), "Iowan Old Style", "Times New Roman", serif;
+
+  --text-display: clamp(2.75rem, 1.9rem + 3.6vw, 4.875rem);
+  --text-display--line-height: 1;
+  --text-display--letter-spacing: -0.012em;
+  --text-verdict: clamp(2.375rem, 1.8rem + 2.5vw, 3.75rem);
+  --text-verdict--line-height: 1.04;
+  --text-verdict--letter-spacing: -0.01em;
+  --text-title: clamp(2rem, 1.7rem + 1.2vw, 2.625rem);
+  --text-title--line-height: 1.08;
+  --text-title--letter-spacing: -0.008em;
 }
 
-html {
-  background: var(--page);
-  color: var(--ink);
+@layer base {
+  html {
+    background: var(--page);
+    color: var(--ink-2);
+    scroll-padding-top: 7rem;
+  }
+
+  body {
+    min-height: 100dvh;
+  }
+
+  /* The glow. Fixed, so it stays put while glass scrolls over it. */
+  body::before {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -2;
+    pointer-events: none;
+    background:
+      radial-gradient(70rem 48rem at 0% 0%, rgb(28 74 68 / 0.5), transparent 62%), radial-gradient(52rem 40rem at 62% 100%, rgb(22 52 70 / 0.42), transparent 66%),
+      radial-gradient(46rem 40rem at 104% 78%, rgb(98 76 34 / 0.36), transparent 64%), var(--page);
+  }
+
+  /* Fine grain, which also hides banding in the gradients. */
+  body::after {
+    content: "";
+    position: fixed;
+    inset: 0;
+    z-index: -1;
+    pointer-events: none;
+    opacity: 0.05;
+    background: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='180' height='180'%3E%3Cfilter id='g'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.8' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='180' height='180' filter='url(%23g)'/%3E%3C/svg%3E");
+  }
+
+  button:not(:disabled),
+  summary,
+  select {
+    cursor: pointer;
+  }
+
+  ::selection {
+    background: rgb(var(--teal) / 0.45);
+    color: var(--ink);
+  }
+
+  :focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
 }
 
-body {
-  background: var(--page);
-  min-height: 100dvh;
+@layer components {
+  .glass,
+  .glass-thin,
+  .glass-bar {
+    box-shadow: var(--rim), var(--drop);
+    border: 1px solid;
+    border-color: rgb(255 255 255 / 0.2) rgb(255 255 255 / 0.1) rgb(255 255 255 / 0.06) rgb(255 255 255 / 0.14);
+  }
+
+  .glass {
+    background: var(--spec), rgb(14 18 24 / 0.6);
+  }
+
+  /* Tiles and rows inside or beside panels. */
+  .glass-thin {
+    background: var(--spec), rgb(14 18 24 / 0.36);
+  }
+
+  /* Content scrolls underneath, so this one blurs. */
+  .glass-bar {
+    background: var(--spec), rgb(12 16 21 / 0.8);
+    -webkit-backdrop-filter: blur(20px) saturate(1.6);
+    backdrop-filter: blur(20px) saturate(1.6);
+  }
+
+  .lift {
+    transition:
+      border-color 0.2s,
+      background-color 0.2s;
+  }
+  .lift:hover {
+    background-color: rgb(30 40 44 / 0.55);
+    border-color: rgb(255 255 255 / 0.3) rgb(var(--teal) / 0.3) rgb(var(--teal) / 0.2) rgb(255 255 255 / 0.2);
+  }
+
+  .btn-primary {
+    color: var(--on-accent);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.28), transparent 52%), linear-gradient(180deg, #67d3c1, #3db3a1);
+    border: 1px solid rgb(255 255 255 / 0.3);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.55),
+      inset 0 -2px 5px rgb(4 40 34 / 0.28),
+      0 1px 2px rgb(0 0 0 / 0.3),
+      0 10px 26px -10px rgb(var(--teal) / 0.6);
+    transition: filter 0.2s;
+  }
+  .btn-primary:hover:not(:disabled) {
+    filter: brightness(1.09);
+  }
+
+  .btn-glass {
+    color: var(--ink);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.2), rgb(255 255 255 / 0.05) 60%), rgb(14 18 24 / 0.5);
+    border: 1px solid rgb(255 255 255 / 0.2);
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.25),
+      0 10px 22px -12px rgb(0 0 0 / 0.8);
+    transition: border-color 0.2s;
+  }
+  .btn-glass:hover {
+    border-color: rgb(255 255 255 / 0.42);
+  }
+
+  .well {
+    background: rgb(4 6 9 / 0.55);
+    box-shadow: inset 0 1px 3px rgb(0 0 0 / 0.5);
+  }
+
+  /* A native select with our own arrow. */
+  .select {
+    appearance: none;
+    padding-right: 2.5rem;
+    text-overflow: ellipsis;
+    background-image: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='16' height='16' fill='none' stroke='%23a3adb0' stroke-width='1.75' stroke-linecap='round' stroke-linejoin='round'%3E%3Cpath d='m4 6 4 4 4-4'/%3E%3C/svg%3E");
+    background-repeat: no-repeat;
+    background-position: right 0.875rem center;
+  }
+  .select option {
+    background: #12171c;
+    color: var(--ink);
+  }
+
+  /* Square tile behind an icon. */
+  .icon-tile {
+    display: inline-flex;
+    flex-shrink: 0;
+    align-items: center;
+    justify-content: center;
+    width: 2.25rem;
+    height: 2.25rem;
+    border-radius: 0.6875rem;
+    color: #a9ecdd;
+    background: linear-gradient(180deg, rgb(var(--teal) / 0.24), rgb(var(--teal) / 0.1));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 0 0 1px rgb(var(--teal) / 0.14);
+  }
+
+  /* Risk tone: sets the colour that tints, rings and tags below read. */
+  .tone-low {
+    --tone: var(--low);
+    --tone-ink: var(--low-ink);
+    --tint: 0.35;
+  }
+  .tone-moderate {
+    --tone: var(--moderate);
+    --tone-ink: var(--moderate-ink);
+    --tint: 0.75;
+  }
+  .tone-elevated {
+    --tone: var(--elevated);
+    --tone-ink: var(--elevated-ink);
+    --tint: 0.9;
+  }
+  .tone-high {
+    --tone: var(--high);
+    --tone-ink: var(--high-ink);
+    --tint: 1;
+  }
+  .tone-critical {
+    --tone: var(--critical);
+    --tone-ink: var(--critical-ink);
+    --tint: 1.25;
+  }
+
+  .tag-tone {
+    color: var(--tone-ink);
+    background: rgb(var(--tone) / 0.16);
+    box-shadow: inset 0 0 0 1px rgb(var(--tone) / 0.42);
+  }
+
+  /* In reports: no teal next to a result. */
+  .icon-tile.plain {
+    color: var(--ink);
+    background: linear-gradient(180deg, rgb(255 255 255 / 0.14), rgb(255 255 255 / 0.05));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 0 0 1px rgb(255 255 255 / 0.08);
+  }
+
+  .icon-tile.tone {
+    color: var(--tone-ink);
+    background: linear-gradient(180deg, rgb(var(--tone) / 0.28), rgb(var(--tone) / 0.12));
+    box-shadow:
+      inset 0 1px 0 rgb(255 255 255 / 0.14),
+      0 0 0 1px rgb(var(--tone) / 0.22);
+  }
+
+  /* The verdict: glass lit from behind by its risk. */
+  .verdict {
+    position: relative;
+    background:
+      linear-gradient(140deg, rgb(var(--tone) / calc(0.3 * var(--tint))) 0%, rgb(var(--tone) / calc(0.08 * var(--tint))) 48%, rgb(var(--tone) / calc(0.2 * var(--tint))) 100%),
+      linear-gradient(135deg, rgb(255 255 255 / 0.05), transparent 40%), rgb(10 12 16 / 0.86);
+    border: 1px solid;
+    border-color: rgb(255 255 255 / 0.24) rgb(var(--tone) / 0.4) rgb(var(--tone) / 0.3) rgb(255 255 255 / 0.16);
+    box-shadow:
+      var(--rim),
+      0 40px 120px -40px rgb(var(--tone) / calc(0.55 * var(--tint))),
+      0 22px 44px -22px rgb(0 0 0 / 0.72);
+  }
+
+  .corner {
+    position: absolute;
+    width: 14px;
+    height: 14px;
+    pointer-events: none;
+    border: 0 solid rgb(255 255 255 / 0.42);
+  }
+  .corner-tl {
+    top: -9px;
+    left: -9px;
+    border-width: 1px 0 0 1px;
+  }
+  .corner-br {
+    right: -9px;
+    bottom: -9px;
+    border-width: 0 1px 1px 0;
+  }
+
+  /* Faint ruled lines behind a page's headline. */
+  .hero-lines {
+    position: absolute;
+    inset: 0 0 auto;
+    height: 52rem;
+    z-index: -1;
+    pointer-events: none;
+    background:
+      linear-gradient(rgb(255 255 255 / 0.05) 1px, transparent 1px) 0 0 / 100% 6rem,
+      linear-gradient(90deg, rgb(255 255 255 / 0.05) 1px, transparent 1px) 50% 0 / 12rem 100%;
+    -webkit-mask-image: radial-gradient(60rem 32rem at 68% 38%, #000, transparent 76%);
+    mask-image: radial-gradient(60rem 32rem at 68% 38%, #000, transparent 76%);
+  }
+
+  /* The stack of glass cards on the overview. */
+  .stack {
+    position: relative;
+    height: 30rem;
+    perspective: 1500px;
+  }
+  .stack::before {
+    content: "";
+    position: absolute;
+    inset: -6rem -10rem;
+    pointer-events: none;
+    background:
+      radial-gradient(closest-side, rgb(var(--teal) / 0.26), transparent) 10% 20% / 70% 78% no-repeat,
+      radial-gradient(closest-side, rgb(178 134 60 / 0.26), transparent) 100% 100% / 62% 74% no-repeat;
+  }
+  .card3d {
+    position: absolute;
+    display: block;
+    width: 23rem;
+    height: 14.5rem;
+    border-radius: 1.375rem;
+    padding: 1.375rem 1.5rem;
+    background: linear-gradient(128deg, rgb(255 255 255 / 0.3) 0%, rgb(255 255 255 / 0.07) 15%, rgb(255 255 255 / 0.015) 42%, rgb(var(--teal) / 0.2) 100%), rgb(16 32 34 / 0.84);
+    -webkit-backdrop-filter: blur(14px);
+    backdrop-filter: blur(14px);
+    border: 1px solid;
+    border-color: rgb(255 255 255 / 0.55) rgb(127 227 207 / 0.5) rgb(255 255 255 / 0.14) rgb(255 255 255 / 0.32);
+    box-shadow:
+      inset 0 2px 3px rgb(255 255 255 / 0.28),
+      inset -2px -3px 8px rgb(0 0 0 / 0.4),
+      0 44px 70px -30px rgb(0 0 0 / 0.95);
+  }
+  .card3d-1 {
+    left: 3.25rem;
+    top: 0.5rem;
+    transform: rotateY(-16deg) rotateX(7deg) rotateZ(-13deg);
+  }
+  .card3d-2 {
+    left: 3.25rem;
+    top: 5.25rem;
+    transform: rotateY(-16deg) rotateX(6deg) rotateZ(-3deg);
+  }
+  .card3d-3 {
+    left: 2.75rem;
+    top: 10.5rem;
+    transform: rotateY(-16deg) rotateX(6deg) rotateZ(7deg);
+  }
+  .disc {
+    position: absolute;
+    right: 0;
+    bottom: 0;
+    display: grid;
+    place-items: center;
+    width: 12.5rem;
+    height: 12.5rem;
+    border-radius: 50%;
+    background: radial-gradient(circle at 30% 22%, rgb(255 255 255 / 0.3), transparent 42%), radial-gradient(circle at 70% 84%, rgb(var(--tone) / 0.34), transparent 58%), rgb(13 16 20 / 0.88);
+    border: 1px solid;
+    border-color: rgb(255 255 255 / 0.5) rgb(255 255 255 / 0.2) rgb(255 255 255 / 0.12) rgb(255 255 255 / 0.32);
+    box-shadow:
+      inset 0 2px 5px rgb(255 255 255 / 0.3),
+      inset 0 -6px 16px rgb(0 0 0 / 0.5),
+      0 40px 60px -24px rgb(0 0 0 / 0.95);
+  }
+
+  .float {
+    animation: float 9s ease-in-out infinite alternate;
+  }
+  .float-late {
+    animation: float 11s ease-in-out -4s infinite alternate;
+  }
+  .pen {
+    animation: pen 0.9s 0.3s ease-out backwards;
+  }
 }
 
-::selection {
-  background: #2b65b0;
-  color: #ffffff;
+@keyframes float {
+  to {
+    translate: 0 -12px;
+  }
 }
-
-:focus-visible {
-  outline: 2px solid var(--focus);
-  outline-offset: 2px;
-  border-radius: 3px;
-}
-
-/* Scrollbars that match the console. */
-* {
-  scrollbar-color: #2c3442 transparent;
+@keyframes pen {
+  from {
+    clip-path: inset(-4px 100% -4px 0);
+  }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  * {
-    transition: none !important;
+  *,
+  ::before,
+  ::after {
     animation: none !important;
+    transition: none !important;
+  }
+}
+
+/* High-contrast modes drop backgrounds and shadows; keep the edges. */
+@media (forced-colors: active) {
+  .btn-primary,
+  .tag-tone,
+  .icon-tile {
+    border: 1px solid;
   }
 }

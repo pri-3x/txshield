@@ -16,11 +16,20 @@ export function CopyButton({ value }: { value: string }) {
           // Clipboard unavailable (insecure context); the value stays selectable.
         }
       }}
-      className="shrink-0 rounded px-1 text-xs text-ink-3 hover:bg-surface-2 hover:text-ink"
+      className="inline-flex size-7 shrink-0 items-center justify-center rounded opacity-60 hover:opacity-100 focus-visible:opacity-100"
       aria-label={done ? "Copied" : `Copy ${value}`}
-      title="Copy"
+      title={done ? "Copied" : "Copy"}
     >
-      {done ? "✓" : "⧉"}
+      <svg width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+        {done ? (
+          <path d="m3 8.5 3.2 3L13 4.5" />
+        ) : (
+          <>
+            <rect x="5.5" y="5.5" width="8" height="8" rx="1.5" />
+            <path d="M10.5 5.5V4A1.5 1.5 0 0 0 9 2.5H4A1.5 1.5 0 0 0 2.5 4v5A1.5 1.5 0 0 0 4 10.5h1.5" />
+          </>
+        )}
+      </svg>
     </button>
   );
 }
