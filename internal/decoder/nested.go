@@ -86,7 +86,7 @@ func (d *Decoder) expand(st *state, c *models.DecodedCall, e *Entry, target comm
 				return
 			}
 			size := new(big.Int).SetBytes(b[53:head])
-			if !size.IsUint64() || size.Uint64() > uint64(len(b)-head) {
+			if !size.IsUint64() || size.Uint64() > uint64(len(b)-head) { //nolint:gosec // len(b) >= head, checked above
 				c.Warnings = append(c.Warnings, "the list of transactions ends in the middle of an entry")
 				return
 			}

@@ -20,7 +20,7 @@ const (
 	sigUser    = "0x1111111111111111111111111111111111111111"
 	sigSpender = "0x2222222222222222222222222222222222222222"
 	sigSafe    = "0x3333333333333333333333333333333333333333"
-	sigToken   = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+	sigToken   = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48" //nolint:gosec // public token address, not a credential
 )
 
 type recordingSimulator struct {

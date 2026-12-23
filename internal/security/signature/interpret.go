@@ -387,7 +387,7 @@ func (r *reader) safe() {
 	}
 	r.out.SafeTx = &SafeTransaction{
 		Safe: common.HexToAddress(r.contract), To: common.HexToAddress(r.addr("to")), Value: r.big("value"), Data: data,
-		Operation: uint8(op.Uint64()), RefundsGas: r.big("gasPrice").Sign() > 0,
+		Operation: uint8(op.Uint64()), RefundsGas: r.big("gasPrice").Sign() > 0, //nolint:gosec // 0 or 1, checked above
 	}
 }
 

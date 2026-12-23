@@ -378,7 +378,7 @@ func TestLatestBlockCache(t *testing.T) {
 		}
 		asked.Add(1)
 		<-release
-		return 200, map[string]any{"number": hexutil.Uint64(head.Load()), "hash": common.Hash{1}, "timestamp": "0x1", "gasLimit": "0x1"}, nil
+		return 200, map[string]any{"number": hexutil.Uint64(head.Load()), "hash": common.Hash{1}, "timestamp": "0x1", "gasLimit": "0x1"}, nil //nolint:gosec // small test block numbers
 	}}
 	srv := httptest.NewServer(n)
 	defer srv.Close()
