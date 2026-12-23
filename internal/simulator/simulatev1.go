@@ -52,14 +52,6 @@ func (s *RPCSimulate) Capabilities() models.SimulatorCapabilities {
 	return models.SimulatorCapabilities{BalanceDiff: true}
 }
 
-// Pseudo-log emitters for native transfers under traceTransfers. Geth uses
-// 0xff..fe; the execution-apis spec and some clients use the ERC-7528
-// native-asset address.
-var nativeTransferEmitters = map[common.Address]bool{
-	common.HexToAddress("0xfffffffffffffffffffffffffffffffffffffffe"): true,
-	common.HexToAddress("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"): true,
-}
-
 type simCallError struct {
 	Code    int           `json:"code"`
 	Message string        `json:"message"`
@@ -85,7 +77,8 @@ type simPayload struct {
 }
 
 type simBlock struct {
-	Calls []evm.CallArgs `json:"calls"`
+	StateOverrides map[common.Address]accountOverride `json:"stateOverrides,omitempty"`
+	Calls          []evm.CallArgs                     `json:"calls"`
 }
 
 // maxRevertText bounds node-supplied error text copied into results.
@@ -139,9 +132,10 @@ func (s *RPCSimulate) Simulate(ctx context.Context, req interfaces.SimulationReq
 	}()
 
 	call := evm.ArgsFor(tx)
+	overrides := overridesFor(tx)
 	var blocks []simBlockResult
 	err = c.Call(ctx, &blocks, "eth_simulateV1", simPayload{
-		BlockStateCalls: []simBlock{{Calls: []evm.CallArgs{call}}}, TraceTransfers: true,
+		BlockStateCalls: []simBlock{{StateOverrides: overrides, Calls: []evm.CallArgs{call}}}, TraceTransfers: true,
 	}, blockArg)
 	wg.Wait()
 	if blockErr != nil {
@@ -158,6 +152,9 @@ func (s *RPCSimulate) Simulate(ctx context.Context, req interfaces.SimulationReq
 		},
 	}
 	res.Notes = append(res.Notes, feeNotes(tx, block)...)
+	if tx.IsBatch() {
+		res.Notes = append(res.Notes, batchNote)
+	}
 
 	if err != nil {
 		var rpcErr *evm.RPCError
@@ -217,7 +214,7 @@ func (s *RPCSimulate) Simulate(ctx context.Context, req interfaces.SimulationReq
 	} else if bc := nativeChange(tx.From, nativeBefore, res.AssetTransfers); bc != nil {
 		res.BalanceChanges = append(res.BalanceChanges, *bc)
 	}
-	tokenChanges, reasons := s.tokenBalanceChanges(ctx, c, call, blockArg, tx.From, res.AssetTransfers)
+	tokenChanges, reasons := s.tokenBalanceChanges(ctx, c, call, overrides, blockArg, tx.From, res.AssetTransfers)
 	res.BalanceChanges = append(res.BalanceChanges, tokenChanges...)
 	res.IncompleteReasons = append(res.IncompleteReasons, reasons...)
 	res.DurationMs = time.Since(start).Milliseconds()
@@ -234,29 +231,6 @@ func clipText(s string) string {
 		return s[:maxRevertText] + "…"
 	}
 	return s
-}
-
-// splitNativeTransfers separates traceTransfers pseudo-logs (native value
-// moves) from contract logs.
-func splitNativeTransfers(logs []RawLog) ([]models.AssetTransfer, []RawLog) {
-	var native []models.AssetTransfer
-	rest := make([]RawLog, 0, len(logs))
-	for _, l := range logs {
-		if nativeTransferEmitters[l.Address] {
-			if len(l.Topics) == 3 && l.Topics[0] == topicTransfer && len(l.Data) == 32 {
-				amt := new(big.Int).SetBytes(l.Data)
-				if amt.Sign() > 0 {
-					native = append(native, models.AssetTransfer{
-						Asset: models.AssetRef{Kind: models.AssetNative},
-						From:  addrTopic(l.Topics[1]), To: addrTopic(l.Topics[2]), Amount: models.QuantityFromBig(amt),
-					})
-				}
-			}
-			continue
-		}
-		rest = append(rest, l)
-	}
-	return native, rest
 }
 
 // nativeChange derives the owner's native balance change from simulated
@@ -289,7 +263,7 @@ func nativeChange(owner common.Address, before *big.Int, transfers []models.Asse
 // tokenBalanceChanges reads the owner's balance of every token it sent or
 // received, before and after the transaction, in one extra eth_simulateV1
 // round trip: [balanceOf..., tx, balanceOf...] in the same simulated block.
-func (s *RPCSimulate) tokenBalanceChanges(ctx context.Context, c *evm.Client, call evm.CallArgs, blockArg string, owner common.Address, transfers []models.AssetTransfer) ([]models.BalanceChange, []string) {
+func (s *RPCSimulate) tokenBalanceChanges(ctx context.Context, c *evm.Client, call evm.CallArgs, overrides map[common.Address]accountOverride, blockArg string, owner common.Address, transfers []models.AssetTransfer) ([]models.BalanceChange, []string) {
 	type item struct {
 		ref  models.AssetRef
 		data []byte
@@ -346,7 +320,7 @@ func (s *RPCSimulate) tokenBalanceChanges(ctx context.Context, c *evm.Client, ca
 		calls = append(calls, query(it))
 	}
 	var blocks []simBlockResult
-	if err := c.Call(ctx, &blocks, "eth_simulateV1", simPayload{BlockStateCalls: []simBlock{{Calls: calls}}}, blockArg); err != nil {
+	if err := c.Call(ctx, &blocks, "eth_simulateV1", simPayload{BlockStateCalls: []simBlock{{StateOverrides: overrides, Calls: calls}}}, blockArg); err != nil {
 		return nil, append(reasons, "token balance diffs unavailable")
 	}
 	if len(blocks) != 1 || len(blocks[0].Calls) != len(calls) {

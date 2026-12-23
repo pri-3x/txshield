@@ -104,6 +104,14 @@ type ContractInspector interface {
 	Inspect(ctx context.Context, chainID uint64, addr common.Address, block uint64) (*models.ContractInfo, error)
 }
 
+// SourceVerifier looks up whether contracts have published source code.
+type SourceVerifier interface {
+	// Sources names the registries that are asked.
+	Sources() []string
+	// Lookup returns nil without an error when no registry covers the chain.
+	Lookup(ctx context.Context, chainID uint64, addr common.Address) (*models.SourceStatus, error)
+}
+
 // AnalysisContext is the immutable input every rule receives. Rules must
 // treat all fields as read-only; maps may be shared across rules.
 type AnalysisContext struct {
@@ -125,6 +133,53 @@ type AnalysisContext struct {
 	ReputationSources []string
 	// Approvals are the permission grants extracted from the decoded calls.
 	Approvals []models.ApprovalGrant
+	// Signature is set only when a signing request is analyzed. Tx then
+	// carries just the chain, the signer, and the verifying contract, and
+	// Decoded carries the message fields as parameters.
+	Signature *SignatureFacts
+	// Deferred is set when the request takes effect at a time of someone
+	// else's choosing, as a signature does. A contract that does not exist
+	// yet may exist by then, so its absence today rules nothing out.
+	Deferred bool
+}
+
+// SignatureFacts is what was read from a signing request.
+type SignatureFacts struct {
+	Summary            models.SignatureSummary
+	Outgoing, Incoming []models.SignedAsset
+	// Orders are the marketplace orders in the message.
+	Orders []SignedOrder
+	// Problems are places where the message does not match its own type
+	// declarations, so a wallet may show something else than is signed.
+	Problems []SignatureProblem
+	// Opaque says why the content cannot be read ("" when it can).
+	Opaque string
+	// OriginHost is the host of the page that asked ("" when unknown).
+	OriginHost string
+	// WalletChainID is the network the wallet is connected to; the message
+	// may be for another one.
+	WalletChainID uint64
+	// Conditional is set for signed transfers that carry extra terms the
+	// receiving contract is expected to enforce (Permit2 witness data).
+	Conditional bool
+	// Hints are the names in an unrecognized message that suggest it can
+	// move assets.
+	Hints []string
+}
+
+// SignedOrder is one marketplace order.
+type SignedOrder struct {
+	Offerer            string
+	Outgoing, Incoming []models.SignedAsset
+}
+
+// SignatureProblem is one mismatch between a message and its types.
+type SignatureProblem struct {
+	Path    string
+	Message string
+	// Misleading marks values that different software can read differently,
+	// as opposed to harmless sloppiness.
+	Misleading bool
 }
 
 // Rule is a pluggable security detector.

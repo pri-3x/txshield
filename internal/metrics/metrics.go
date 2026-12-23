@@ -22,6 +22,9 @@ type Metrics struct {
 	AnalysisStage    *prometheus.HistogramVec
 	Simulations      *prometheus.CounterVec
 	StoreErrors      prometheus.Counter
+
+	Signatures        *prometheus.CounterVec
+	SignatureDuration prometheus.Histogram
 }
 
 // New creates and registers all collectors.
@@ -68,6 +71,13 @@ func New(version, commit string) *Metrics {
 	m.StoreErrors = prometheus.NewCounter(prometheus.CounterOpts{
 		Namespace: "txshield", Name: "store_errors_total", Help: "Failed persistence operations.",
 	})
+	m.Signatures = prometheus.NewCounterVec(prometheus.CounterOpts{
+		Namespace: "txshield", Name: "signature_analyses_total", Help: "Completed signature analyses by kind and risk category.",
+	}, []string{"kind", "category"})
+	m.SignatureDuration = prometheus.NewHistogram(prometheus.HistogramOpts{
+		Namespace: "txshield", Name: "signature_analysis_duration_seconds", Help: "End-to-end signature analysis latency.",
+		Buckets: []float64{.001, .005, .01, .025, .05, .1, .25, .5, 1, 2.5, 5, 10},
+	})
 	buildInfo := prometheus.NewGaugeVec(prometheus.GaugeOpts{
 		Namespace: "txshield", Name: "build_info",
 		Help: "Build information; value is always 1.",
@@ -76,7 +86,7 @@ func New(version, commit string) *Metrics {
 
 	reg.MustRegister(
 		m.HTTPRequests, m.HTTPDuration, m.HTTPInFlight, m.HealthStatus, buildInfo,
-		m.RateLimited, m.Analyses, m.AnalysisDuration, m.AnalysisStage, m.Simulations, m.StoreErrors,
+		m.RateLimited, m.Analyses, m.AnalysisDuration, m.AnalysisStage, m.Simulations, m.StoreErrors, m.Signatures, m.SignatureDuration,
 		collectors.NewGoCollector(),
 		collectors.NewProcessCollector(collectors.ProcessCollectorOpts{}),
 	)

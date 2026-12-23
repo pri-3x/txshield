@@ -141,3 +141,35 @@ func TestAPIKeysMinimumLength(t *testing.T) {
 		t.Fatalf("short key must be rejected without echoing it: %v", err)
 	}
 }
+
+func TestExternalServices(t *testing.T) {
+	c, err := LoadFrom(env(nil))
+	if err != nil || len(c.Security.SourceVerification) != 0 || len(c.Security.ReputationFeeds) != 0 {
+		t.Fatalf("nothing may be sent to third parties by default: %+v %v", c.Security, err)
+	}
+	c, err = LoadFrom(env(map[string]string{ //nolint:gosec // test fixture with fake credentials
+		"TXSHIELD_SOURCE_VERIFICATION": "sourcify, etherscan",
+		"TXSHIELD_ETHERSCAN_API_KEY":   "key",
+		"TXSHIELD_REPUTATION_FEEDS":    "drainers=https://lists.example/d.txt?a=b, local=http://127.0.0.1:9/x",
+		"TXSHIELD_BLOCK_CACHE":         "0s",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if f := c.Security.ReputationFeeds; len(f) != 2 || f[0] != (Feed{"drainers", "https://lists.example/d.txt?a=b"}) || c.Chains.BlockCache != 0 || len(c.Security.SourceVerification) != 2 {
+		t.Fatalf("%+v", c.Security)
+	}
+	for name, m := range map[string]map[string]string{
+		"SOURCE_VERIFICATION": {"TXSHIELD_SOURCE_VERIFICATION": "blockscout"},
+		"ETHERSCAN_API_KEY":   {"TXSHIELD_SOURCE_VERIFICATION": "etherscan"},
+		"SOURCIFY_URL":        {"TXSHIELD_SOURCIFY_URL": "http://sourcify.example"},
+		"entry 1":             {"TXSHIELD_REPUTATION_FEEDS": "https://lists.example/s3cret"},
+		"https":               {"TXSHIELD_REPUTATION_FEEDS": "a=http://lists.example/s3cret"},
+		"twice":               {"TXSHIELD_REPUTATION_FEEDS": "a=https://x.example/s3cret,a=https://y.example"},
+		"BLOCK_CACHE":         {"TXSHIELD_BLOCK_CACHE": "2h"},
+	} {
+		if _, err := LoadFrom(env(m)); err == nil || !strings.Contains(err.Error(), name) || strings.Contains(err.Error(), "s3cret") {
+			t.Errorf("%s: %v", name, err)
+		}
+	}
+}

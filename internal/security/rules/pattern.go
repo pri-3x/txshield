@@ -146,23 +146,54 @@ type ownershipRule struct{}
 func (ownershipRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
 		ID: "TXS-PATTERN-004", Name: "Ownership change",
-		Description:        "The transaction transfers, accepts, or renounces ownership of a contract.",
+		Description:        "The transaction transfers, accepts, or renounces ownership of a contract, or changes who controls a Safe multisig (owners, signature threshold, modules, guard).",
 		Category:           models.CategoryDangerousPattern,
 		DefaultSeverity:    models.SeverityMedium,
 		DefaultConfidence:  models.ConfidenceHigh,
-		Mitigation:         "Verify the new owner address carefully; renouncing ownership is irreversible.",
+		Mitigation:         "Verify every new owner, module, or guard address carefully. Renouncing ownership is irreversible, and a Safe module can move funds without any owner's signature.",
 		FalsePositiveNotes: "Expected for contract administrators performing planned handovers.",
 	}
+}
+
+// safeControl explains the Safe functions that change who controls it.
+var safeControl = map[string]string{
+	"addOwnerWithThreshold": "adds an owner who can approve the Safe's transactions",
+	"removeOwner":           "removes an owner of the Safe",
+	"swapOwner":             "replaces an owner of the Safe",
+	"changeThreshold":       "changes how many signatures the Safe needs",
+	"enableModule":          "lets a module move the Safe's funds without any owner's signature",
+	"disableModule":         "disables a module of the Safe",
+	"setGuard":              "changes the guard that can block the Safe's transactions",
+	"setFallbackHandler":    "changes the contract that answers other calls to the Safe",
 }
 
 func (r ownershipRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
 		c := fr.Call
-		if c.Standard != "ownable" {
+		safe := safeControl[c.Method]
+		if c.Standard != "ownable" && (c.Standard != "gnosis-safe" || safe == "") {
 			return
 		}
 		f := core.NewFinding(r.Metadata(), fr.Self.Hex(), c.Method)
+		if c.Standard == "gnosis-safe" {
+			f.Description = fmt.Sprintf("%s on %s: %s.", c.Signature, fr.Self.Hex(), safe)
+			f.Subjects = []string{fr.Self.Hex()}
+			for _, name := range []string{"newOwner", "owner", "module", "guard", "handler"} {
+				if a, ok := core.Param(c, name); ok {
+					f.Description += fmt.Sprintf(" The %s is %v.", strings.TrimPrefix(strings.ToLower(name), "new"), a)
+					if s, ok := a.(string); ok {
+						f.Subjects = append(f.Subjects, s)
+					}
+				}
+			}
+			switch c.Method {
+			case "addOwnerWithThreshold", "swapOwner", "enableModule":
+				f.Severity = models.SeverityHigh // hands someone control of the Safe
+			}
+			out = append(out, f)
+			return
+		}
 		f.Description = fmt.Sprintf("%s on %s.", c.Signature, fr.Self.Hex())
 		if v, ok := core.Param(c, "newOwner"); ok {
 			f.Description += fmt.Sprintf(" New owner: %v.", v)

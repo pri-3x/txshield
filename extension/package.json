@@ -6,10 +6,11 @@
   "license": "Apache-2.0",
   "scripts": {
     "test": "vitest run",
+    "test:e2e": "node scripts/e2e.mjs",
     "package": "node scripts/package.mjs"
   },
   "devDependencies": {
-    "vite": "7.3.7",
+    "vite": "7.3.8",
     "vitest": "4.1.12"
   }
 }

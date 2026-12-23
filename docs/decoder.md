@@ -68,7 +68,8 @@ paths) have `type: "derived"`.
 | Multicall3 | `aggregate`, `tryAggregate`, `blockAndAggregate`, `tryBlockAndAggregate`, `aggregate3`, `aggregate3Value` |
 | Ownable | `transferOwnership`, `renounceOwnership`, `acceptOwnership` |
 | Proxy admin | `upgradeTo`, `upgradeToAndCall`, `changeAdmin`, ProxyAdmin `upgrade`, `upgradeAndCall` |
-| Gnosis Safe | `execTransaction` |
+| Safe | `execTransaction`, `multiSend`, `addOwnerWithThreshold`, `removeOwner`, `swapOwner`, `changeThreshold`, `enableModule`, `disableModule`, `setGuard`, `setFallbackHandler` |
+| Smart account batch | `executeBatch((address,uint256,bytes)[])`, also how a `calls` request is encoded |
 
 \* shared signature, see above. `internal/decoder/registry_test.go` pins 35 of
 these against well-known mainnet selectors.
@@ -81,6 +82,8 @@ these against well-known mainnet selectors.
 | Multicall3 | each `(target, [allowFailure], [value], callData)`, `callType: call`, value attached |
 | Universal Router `execute` | one child per command, `callType: router_command`; the allow-revert flag (0x80) produces a warning |
 | Safe `execTransaction` | inner call; `operation=1` yields `callType: delegatecall` and a warning |
+| Safe `multiSend` | each packed `(operation, to, value, data)`; run by the Safe that delegatecalls it; a list that ends inside an entry produces a warning |
+| `executeBatch` | each `(target, value, data)`, `callType: call`, value attached |
 | `upgradeToAndCall` / `upgradeAndCall` | init data as `callType: delegatecall` against the proxy |
 
 Universal Router command types `0x00`-`0x0e` are decoded (V3/V2 swaps, Permit2

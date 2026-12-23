@@ -56,6 +56,32 @@ func walk(f Frame, fn func(Frame)) {
 	}
 }
 
+// TopCall is a call the sender makes directly.
+type TopCall struct {
+	To    common.Address
+	Value *big.Int
+	Data  []byte
+	Call  *models.DecodedCall
+}
+
+// TopCalls returns the calls the sender makes directly: the transaction
+// itself, or every call of a batch. Contract creations have none.
+func TopCalls(tx *models.Transaction, root *models.DecodedCall) []TopCall {
+	if tx.To == nil || root == nil {
+		return nil
+	}
+	if !tx.IsBatch() {
+		return []TopCall{{To: *tx.To, Value: tx.Value, Data: tx.Data, Call: root}}
+	}
+	out := make([]TopCall, 0, len(tx.Calls))
+	for i, c := range tx.Calls {
+		if i < len(root.Children) { // fewer only when decoding hit its limits
+			out = append(out, TopCall{To: c.To, Value: c.Value, Data: c.Data, Call: &root.Children[i]})
+		}
+	}
+	return out
+}
+
 // Param returns the value of a top-level decoded parameter.
 func Param(c *models.DecodedCall, name string) (any, bool) {
 	return field(c.Params, name)

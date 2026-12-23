@@ -23,6 +23,7 @@ const (
 	StdOwnable       = "ownable"
 	StdProxy         = "proxy-upgrade"
 	StdSafe          = "gnosis-safe"
+	StdBatch         = "account-batch"
 	StdRouterCommand = "uniswap-universal-router-command"
 )
 
@@ -136,6 +137,18 @@ var builtinSpecs = []spec{
 	// Pair-level swap: non-empty data makes it a flash swap.
 	{standard: StdUniV2Pair, sig: "swap(uint256 amount0Out, uint256 amount1Out, address to, bytes data)"},
 
+	// --- Smart account batches (also how a wallet_sendCalls batch is encoded) ---
+	{standard: StdBatch, sig: "executeBatch((address target, uint256 value, bytes data)[] calls)", nested: NestedBatch, argIndex: []int{0}},
+
 	// --- Gnosis Safe ---
 	{standard: StdSafe, sig: "execTransaction(address to, uint256 value, bytes data, uint8 operation, uint256 safeTxGas, uint256 baseGas, uint256 gasPrice, address gasToken, address refundReceiver, bytes signatures)", nested: NestedSafeExec},
+	{standard: StdSafe, sig: "multiSend(bytes transactions)", nested: NestedMultiSend, argIndex: []int{0}},
+	{standard: StdSafe, sig: "addOwnerWithThreshold(address owner, uint256 threshold)"},
+	{standard: StdSafe, sig: "removeOwner(address prevOwner, address owner, uint256 threshold)"},
+	{standard: StdSafe, sig: "swapOwner(address prevOwner, address oldOwner, address newOwner)"},
+	{standard: StdSafe, sig: "changeThreshold(uint256 threshold)"},
+	{standard: StdSafe, sig: "enableModule(address module)"},
+	{standard: StdSafe, sig: "disableModule(address prevModule, address module)"},
+	{standard: StdSafe, sig: "setGuard(address guard)"},
+	{standard: StdSafe, sig: "setFallbackHandler(address handler)"},
 }

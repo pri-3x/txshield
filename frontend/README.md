@@ -6,32 +6,35 @@ TxShield. All data comes from the TxShield API through
 flows. The scanner's "Example input (demo)" menu only pre-fills form fields;
 the analysis is always real.
 
-The UI is an analyst console: a dark, dense layout of panels with
-uppercase header bars, built for reviewing many transactions. The header
-search takes a transaction hash (opens it in the scanner), an address (opens
-the address inspector), or an analysis ID.
+Yellow to red mean risk and nothing else, and "Low" has no color, because the
+dashboard must not suggest that something is safe. Teal marks what can be
+clicked and never appears on a result. There is one theme, dark. The header search takes a transaction hash (opens it in
+the scanner), an address (opens the address inspector), or an analysis ID.
 
 | Page | What it shows |
 |---|---|
 | `/` Overview | Totals, high-risk count, risk and chain distribution, high-risk and recent analyses (needs API persistence) |
-| `/scan` Scanner | Analyze from **transaction parameters**, a **transaction hash** (looked up, then replayed on its parent block), or **calldata only** (offline decode). The result is the full security report. |
+| `/scan` Scanner | Check a **transaction** (or a batch of calls), a **signature request** (typed data or a message), a **transaction hash** (looked up, then replayed on its parent block), or **calldata only** (offline decode). The result is the full security report. |
 | `/analyses` | History with risk filters and pagination |
 | `/analyses/{id}` | Stored security report |
 | `/address` | Address inspector: on-chain facts, reputation records, analyses involving the address |
 
-The security report is a summary bar over three columns (one column on a
-phone):
+The security report reads from top to bottom:
 
-- **Summary bar:** score tile, band, confidence, verdict, top finding,
-  from / to / value / call / chain and block, copy link and JSON download.
-- **Left:** score breakdown (points per rule, with how they combine) and
-  coverage (simulation, rules that ran, gas, timing, enabled checks).
-- **Middle:** findings table sorted by severity, with source (fact /
-  heuristic / external), confidence and points; each row expands to its
-  evidence, mitigation and false-positive notes. Then recommendations,
-  token permissions (with whether each is in force now) and the decoded call.
-- **Right:** sender balance diff, asset transfers, and the call trace, with
-  standard selectors named from a fixed table of exact selectors.
+- **Verdict:** one sentence saying what happens ("This sends 0.01 ETH to
+  0xf39F…2266. Nothing comes back."), the score, its band and the confidence.
+- **What happens to the wallet:** what leaves, what comes back, and what can
+  be taken later. For signatures, also the message that would be signed.
+- **Why it scored that:** findings, most serious first, each with its
+  evidence, points, and when it can be harmless. Next to it, what to do.
+- **What was checked:** every rule, marked as flagged, nothing found, or did
+  not run (with the reason).
+- **Technical details**, collapsed: score breakdown, decoded call, balance
+  changes, transfers, call trace, notes and limits.
+
+Links from the browser extension (`/scan#tx=…`, `/scan#sig=…`) carry the
+request after the `#`, which browsers do not send to servers. The page reads
+it, removes it from the address bar, and runs the check once without saving it.
 
 ## Run
 
@@ -91,16 +94,16 @@ Compose (`docker compose up` serves it on http://localhost:3000).
   view.
 - Status is never conveyed by color alone (labels and icons).
 - `prefers-reduced-motion` is respected.
-- Dark console theme only. Every text and background pair was computed
-  against WCAG AA (lowest text pair 5.85:1; tags 7.1:1 or more; the chart
-  bar 4.98:1 against panels).
+- One dark theme. Text contrast was measured against the rendered pixels behind
+  it, on every page at 390 and 1440 px (lowest 5.1:1; WCAG AA needs 4.5:1).
 
 Automated checks:
 
 - axe-core on rendered components (`npm test`)
 - axe-core on every server-rendered page (`npm run test:smoke`)
 
-Contrast ratios were computed from the palette, because jsdom has no layout.
+jsdom has no layout, so contrast is not part of these checks: panels are
+translucent, and it has to be measured in a real browser.
 
 ## Tests
 

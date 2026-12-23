@@ -3,6 +3,9 @@
  * in-page interceptor, asks the background worker to analyze them, and shows
  * the warning. All text is set with textContent; nothing from the report or
  * the page is ever parsed as HTML.
+ *
+ * It runs in every frame. Warnings are always drawn in the top frame, so a
+ * request from a tiny or hidden frame cannot hide its own warning.
  */
 (function () {
   "use strict";
@@ -10,41 +13,76 @@
   if (!lib || globalThis.__txshieldContent) return;
   globalThis.__txshieldContent = true;
 
+  const inFrame = window.top !== window;
+  const NOUN = { transaction: "transaction", signature: "signature request", permission: "permission request" };
+
   function reply(id, type, extra) {
-    window.postMessage(Object.assign({ source: "txshield-content", id, type }, extra || {}), window.location.origin);
+    // An opaque origin (sandboxed frame) can only be addressed as "*".
+    const target = window.origin === "null" ? "*" : window.origin;
+    window.postMessage(Object.assign({ source: "txshield-content", id, type }, extra || {}), target);
   }
 
   window.addEventListener("message", async (ev) => {
     const d = ev.data;
     if (ev.source !== window || !d || d.source !== "txshield-inpage" || d.type !== "check" || typeof d.id !== "string") return;
     reply(d.id, "ack");
-    const decision = await handle(d.tx, d.chainId);
-    reply(d.id, "decision", { decision });
+    let decision = "reject"; // if anything here fails, the wallet stays closed
+    try {
+      decision = await handle(d);
+    } finally {
+      reply(d.id, "decision", { decision });
+    }
   });
 
-  async function handle(tx, chainId) {
-    const built = lib.toApiRequest(tx, chainId);
-    if (!built.ok) return ask(errorView(`TxShield could not read this transaction (${built.error}).`), {});
-    showChecking();
+  /** Draws in the top frame: directly, or by way of the background worker. */
+  async function present(view) {
+    if (!inFrame) return draw(view);
+    try {
+      const res = await chrome.runtime.sendMessage({ type: "txshield:present", view });
+      if (res && res.ok) return res.decision;
+    } catch {
+      // The worker stopped or the top frame has no content script.
+    }
+    return draw(view);
+  }
+
+  function draw(view) {
+    if (view.type === "checking") return showChecking(view.noun);
+    if (view.type === "checked") return hideChecking();
+    if (view.type === "toast") return toast(view.text);
+    if (view.type === "ask") return ask(view.vm);
+    return undefined;
+  }
+
+  if (!inFrame && chrome.runtime.onMessage) {
+    chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
+      if (!msg || msg.type !== "txshield:draw" || sender.id !== chrome.runtime.id || sender.tab) return false;
+      Promise.resolve(draw(msg.view)).then((decision) => sendResponse({ ok: true, decision }));
+      return true;
+    });
+  }
+
+  async function handle(d) {
+    const built = lib.toCheck(d, window.origin);
+    const noun = NOUN[built.kind] || "request";
+    const fail = (message) => present({ type: "ask", vm: { error: message, noun, frame: inFrame ? window.origin : "" } });
+    if (!built.ok) return fail(built.kind === "permission" ? built.error : `TxShield could not read this ${noun}: ${built.error}.`);
+    present({ type: "checking", noun });
     let res;
     try {
-      res = await chrome.runtime.sendMessage({ type: "txshield:analyze", request: built.request });
+      res = await chrome.runtime.sendMessage({ type: "txshield:analyze", kind: built.kind, request: built.request });
     } catch {
       res = { ok: false, error: "The TxShield extension is not responding. Reload the page and try again." };
     }
-    hideChecking();
-    if (!res || !res.ok) return ask(errorView(res && res.error ? res.error : "TxShield could not check this transaction."), res && res.settings ? res.settings : {});
+    await present({ type: "checked" });
+    if (!res || !res.ok) return fail(res && res.error ? res.error : `TxShield could not check this ${noun}.`);
     const settings = res.settings || {};
-    const report = res.report;
-    if (lib.decide(report, settings.threshold) === "allow") {
-      toast(`TxShield: score ${report.risk.score}/100. No significant risks detected by enabled checks. Review the details in your wallet.`);
+    if (lib.decide(res.report, settings.threshold) === "allow") {
+      present({ type: "toast", text: lib.notice(res.report) });
       return "continue";
     }
-    return ask(lib.viewModel(report, settings), settings);
-  }
-
-  function errorView(message) {
-    return { error: message };
+    const vm = (built.kind === "signature" ? lib.signatureViewModel : lib.viewModel)(res.report, settings, built.request);
+    return present({ type: "ask", vm: { ...vm, noun, frame: inFrame ? window.origin : "" } });
   }
 
   // --- DOM ---------------------------------------------------------------
@@ -126,15 +164,20 @@
   }
 
   let checking = null;
-  function showChecking() {
+  function showChecking(noun) {
+    hideChecking();
     checking = mount();
     const t = el("div", "toast");
     t.setAttribute("role", "status");
-    t.textContent = "TxShield is checking this transaction…";
+    t.textContent = `TxShield is checking this ${noun || "request"}…`;
     checking.shadow.appendChild(t);
+    // The frame that asked may be gone before it can take the notice down.
+    checking.timer = setTimeout(hideChecking, 15000);
   }
   function hideChecking() {
-    if (checking) checking.host.remove();
+    if (!checking) return;
+    clearTimeout(checking.timer);
+    checking.host.remove();
     checking = null;
   }
 
@@ -144,7 +187,7 @@
     t.setAttribute("role", "status");
     t.textContent = text;
     m.shadow.appendChild(t);
-    setTimeout(() => m.host.remove(), 6000);
+    setTimeout(() => m.host.remove(), Math.max(6000, text.length * 60));
   }
 
   function assetRow(a, dir) {
@@ -156,7 +199,7 @@
   }
 
   /** Shows the warning; resolves "continue" or "reject". */
-  function ask(vm, settings) {
+  function ask(vm) {
     return new Promise((resolve) => {
       const { host, shadow } = mount();
       const previousFocus = document.activeElement;
@@ -180,19 +223,21 @@
 
       const body = el("div", "body");
       card.appendChild(body);
-      const title = el("h2", "", vm.error ? "This transaction could not be checked" : vm.headline);
+      const title = el("h2", "", vm.error ? `This ${vm.noun || "request"} could not be checked` : vm.headline);
       title.id = "txs-title";
       body.appendChild(title);
       const desc = el("p", "muted", vm.error ? vm.error : `${vm.chainName} · ${vm.targetLabel}`);
       desc.id = "txs-desc";
       desc.style.margin = "0";
       body.appendChild(desc);
+      if (vm.frame) body.appendChild(el("p", "muted", `Asked by a page embedded in this one: ${vm.frame === "null" ? "a sandboxed frame" : vm.frame}`));
+      if (vm.description) body.appendChild(el("p", "", vm.description));
 
       if (!vm.error) {
         if (vm.simulated) {
           if (vm.sends.length) {
             const sec = el("section");
-            sec.appendChild(el("h3", "", "You send"));
+            sec.appendChild(el("h3", "", vm.sendsTitle || "You send"));
             const ul = el("ul");
             vm.sends.slice(0, 6).forEach((a) => ul.appendChild(assetRow(a, "out")));
             sec.appendChild(ul);
@@ -200,13 +245,13 @@
           }
           if (vm.receives.length) {
             const sec = el("section");
-            sec.appendChild(el("h3", "", "You receive"));
+            sec.appendChild(el("h3", "", vm.receivesTitle || "You receive"));
             const ul = el("ul");
             vm.receives.slice(0, 6).forEach((a) => ul.appendChild(assetRow(a, "in")));
             sec.appendChild(ul);
             body.appendChild(sec);
           } else if (vm.receivesNothing) {
-            body.appendChild(el("div", "nothing", "You receive nothing."));
+            body.appendChild(el("div", "nothing", vm.kind === "signature" ? "You get nothing back." : "You receive nothing."));
           }
           if (vm.recipients.length) body.appendChild(el("p", "muted", `Assets go to ${vm.recipients.join(", ")}.`));
         } else {
@@ -218,7 +263,7 @@
           const ul = el("ul");
           vm.permissions.forEach((p) => {
             const li = el("li", "asset out");
-            li.appendChild(el("span", "amt", `${p.spender} to spend ${p.what}`));
+            li.appendChild(el("span", "amt", `${p.spender} to take ${p.what}`));
             if (p.signed) li.appendChild(el("span", "tag", "signature"));
             ul.appendChild(li);
           });

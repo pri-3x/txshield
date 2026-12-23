@@ -10,7 +10,7 @@
   window.chrome = window.chrome || {};
   window.chrome.runtime = {
     async sendMessage(msg) {
-      const res = await TxShieldLib.analyze(settings, msg.request);
+      const res = await TxShieldLib.analyze(settings, msg.request, undefined, undefined, msg.kind);
       return Object.assign({}, res, { settings: { threshold: settings.threshold, dashboardUrl: settings.dashboardUrl } });
     },
   };

@@ -180,7 +180,7 @@ func isExplicitSend(c *models.DecodedCall) bool {
 	case "transfer", "transferFrom", "safeTransferFrom", "safeBatchTransferFrom":
 		return true
 	}
-	if len(c.Children) > 0 && (c.Standard == "multicall" || c.Standard == "multicall3") {
+	if len(c.Children) > 0 && (c.Standard == "multicall" || c.Standard == "multicall3" || c.Standard == "account-batch") {
 		for i := range c.Children {
 			if !isExplicitSend(&c.Children[i]) {
 				return false
@@ -255,23 +255,32 @@ var nonPayableStandards = map[string]bool{
 }
 
 func (r valueToNonPayableRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
-	c := ac.Decoded
-	if c == nil || ac.Tx.To == nil || ac.Tx.Value == nil || ac.Tx.Value.Sign() == 0 {
-		return nil, nil
+	var out []models.Finding
+	seen := map[string]bool{}
+	for _, tc := range core.TopCalls(ac.Tx, ac.Decoded) {
+		if tc.Value == nil || tc.Value.Sign() == 0 {
+			continue
+		}
+		c := tc.Call
+		f := core.NewFinding(r.Metadata(), tc.To.Hex())
+		switch {
+		case c.Kind == models.CallUnknown:
+			f.Confidence = models.ConfidenceLow
+			f.Source = models.SourceHeuristic
+			f.Description = fmt.Sprintf("%s wei sent with unrecognized function %s.", tc.Value, c.Selector)
+		case c.Kind == models.CallContract && nonPayableStandards[c.Standard]:
+			f.Description = fmt.Sprintf("%s wei sent with %s, which standard %s contracts do not accept payment for.", tc.Value, c.Signature, c.Standard)
+		default:
+			continue
+		}
+		if seen[f.Description+tc.To.Hex()] {
+			continue
+		}
+		seen[f.Description+tc.To.Hex()] = true
+		f.Subjects = []string{tc.To.Hex()}
+		out = append(out, f)
 	}
-	f := core.NewFinding(r.Metadata(), ac.Tx.To.Hex())
-	switch {
-	case c.Kind == models.CallUnknown:
-		f.Confidence = models.ConfidenceLow
-		f.Source = models.SourceHeuristic
-		f.Description = fmt.Sprintf("%s wei sent with unrecognized function %s.", ac.Tx.Value, c.Selector)
-	case c.Kind == models.CallContract && nonPayableStandards[c.Standard]:
-		f.Description = fmt.Sprintf("%s wei sent with %s, which standard %s contracts do not accept payment for.", ac.Tx.Value, c.Signature, c.Standard)
-	default:
-		return nil, nil
-	}
-	f.Subjects = []string{ac.Tx.To.Hex()}
-	return []models.Finding{f}, nil
+	return out, nil
 }
 
 // --- TXS-VALUE-005 ----------------------------------------------------------

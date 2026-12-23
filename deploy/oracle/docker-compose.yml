@@ -46,6 +46,10 @@ services:
       TXSHIELD_DATABASE_URL: postgres://txshield:${POSTGRES_PASSWORD}@postgres:5432/txshield?sslmode=disable
       TXSHIELD_API_KEYS: ${TXSHIELD_API_KEYS:?run setup.sh first}
       TXSHIELD_REPUTATION_FILES: /etc/txshield/example-blocklist.json
+      # Optional, set in deploy/oracle/.env; see docs/api.md, "Outside data sources".
+      TXSHIELD_REPUTATION_FEEDS: ${TXSHIELD_REPUTATION_FEEDS:-}
+      TXSHIELD_SOURCE_VERIFICATION: ${TXSHIELD_SOURCE_VERIFICATION:-}
+      TXSHIELD_ETHERSCAN_API_KEY: ${TXSHIELD_ETHERSCAN_API_KEY:-}
       # Behind Caddy: the client IP is the last X-Forwarded-For hop.
       TXSHIELD_TRUST_PROXY_HEADERS: "true"
       # Simulations are the expensive part: modest per-client limits.

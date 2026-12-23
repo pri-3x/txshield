@@ -1,8 +1,10 @@
 package api
 
 import (
+	"context"
 	"crypto/sha256"
 	"crypto/subtle"
+	"log/slog"
 	"math"
 	"net"
 	"net/http"
@@ -11,6 +13,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/pri-3x/txshield/internal/metrics"
@@ -122,16 +125,59 @@ func (l *rateLimiter) sweep(now time.Time) {
 	l.lastSweep = now
 }
 
+// SharedLimiter counts requests across all server processes.
+type SharedLimiter interface {
+	// Take returns 0 when the request is allowed, else how long to wait.
+	Take(ctx context.Context, key string, rate float64, burst int) (time.Duration, error)
+}
+
+const (
+	sharedLimitTimeout = 100 * time.Millisecond
+	sharedLimitRetry   = 5 * time.Second
+)
+
+// limiter is a rateLimiter whose counters are shared between processes when
+// a SharedLimiter is configured. While that fails, each process counts for
+// itself: requests are still limited, and never refused because of it.
+type limiter struct {
+	*rateLimiter
+	name      string
+	shared    SharedLimiter
+	log       *slog.Logger
+	downUntil atomic.Int64 // unix nanoseconds
+}
+
+func newLimiter(name string, rps float64, burst int, shared SharedLimiter, log *slog.Logger) *limiter {
+	return &limiter{rateLimiter: newRateLimiter(rps, burst), name: name, shared: shared, log: log}
+}
+
+func (l *limiter) take(ctx context.Context, key string) (bool, time.Duration) {
+	if l.shared == nil || time.Now().UnixNano() < l.downUntil.Load() {
+		return l.allow(key)
+	}
+	sctx, cancel := context.WithTimeout(ctx, sharedLimitTimeout)
+	defer cancel()
+	wait, err := l.shared.Take(sctx, l.name+":"+key, l.rate, int(l.burst))
+	if err != nil {
+		if ctx.Err() == nil {
+			l.downUntil.Store(time.Now().Add(sharedLimitRetry).UnixNano())
+			l.log.Warn("shared rate limit unavailable; this process counts for itself", "limit", l.name, "err", err)
+		}
+		return l.allow(key)
+	}
+	return wait == 0, wait
+}
+
 // rateLimit applies the limiter to /api/ routes only; health and metrics
 // stay reachable for orchestrators and scrapers.
-func rateLimit(l *rateLimiter, trustProxy bool, m *metrics.Metrics) func(http.Handler) http.Handler {
+func rateLimit(l *limiter, trustProxy bool, m *metrics.Metrics) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if l == nil || !strings.HasPrefix(r.URL.Path, "/api/") || r.Method == http.MethodOptions {
 				next.ServeHTTP(w, r)
 				return
 			}
-			ok, wait := l.allow(rateKey(clientIP(r, trustProxy)))
+			ok, wait := l.take(r.Context(), rateKey(clientIP(r, trustProxy)))
 			if !ok {
 				m.RateLimited.Inc()
 				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))

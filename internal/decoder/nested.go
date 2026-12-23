@@ -60,6 +60,45 @@ func (d *Decoder) expand(st *state, c *models.DecodedCall, e *Entry, target comm
 			add(d.decodeCall(st, to, value, data, depth+1, models.CallTypeCall), fmt.Sprintf("%s call %d", e.Method.RawName, i))
 		}
 
+	case NestedBatch:
+		arr := reflect.ValueOf(values[e.ArgIndex[0]])
+		for i := 0; i < arr.Len(); i++ {
+			if !budgetOK() {
+				return
+			}
+			call := arr.Index(i)
+			to, _ := call.Field(0).Interface().(common.Address)
+			value, _ := call.Field(1).Interface().(*big.Int)
+			data, _ := call.Field(2).Interface().([]byte)
+			add(d.decodeCall(st, to, value, data, depth+1, models.CallTypeCall), fmt.Sprintf("call %d", i+1))
+		}
+
+	case NestedMultiSend:
+		// Packed: operation (1 byte), to (20), value (32), length (32), data.
+		b, _ := values[e.ArgIndex[0]].([]byte)
+		for i := 1; len(b) > 0; i++ {
+			if !budgetOK() {
+				return
+			}
+			const head = 1 + 20 + 32 + 32
+			if len(b) < head {
+				c.Warnings = append(c.Warnings, "the list of transactions ends in the middle of an entry")
+				return
+			}
+			size := new(big.Int).SetBytes(b[53:head])
+			if !size.IsUint64() || size.Uint64() > uint64(len(b)-head) { //nolint:gosec // len(b) >= head, checked above
+				c.Warnings = append(c.Warnings, "the list of transactions ends in the middle of an entry")
+				return
+			}
+			end := head + int(size.Uint64()) //nolint:gosec // bounded by len(b)
+			ct := models.CallTypeCall
+			if b[0] == 1 {
+				ct = models.CallTypeDelegateCall
+			}
+			add(d.decodeCall(st, common.BytesToAddress(b[1:21]), new(big.Int).SetBytes(b[21:53]), b[head:end], depth+1, ct), fmt.Sprintf("transaction %d", i))
+			b = b[end:]
+		}
+
 	case NestedUniversalRouter:
 		commands, _ := values[0].([]byte)
 		inputs, _ := values[1].([][]byte)

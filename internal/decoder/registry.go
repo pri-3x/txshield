@@ -22,6 +22,12 @@ const (
 	NestedUniversalRouter
 	// NestedSafeExec: Gnosis Safe execTransaction (to, value, data, operation).
 	NestedSafeExec
+	// NestedBatch: (target, value, data)[] calls made by the called account
+	// itself (smart accounts, wallet batches).
+	NestedBatch
+	// NestedMultiSend: Safe MultiSend's packed list of operations, run by the
+	// Safe that delegatecalls it.
+	NestedMultiSend
 	// NestedUpgradeAndCall: data delegatecalled into a new implementation.
 	NestedUpgradeAndCall
 )

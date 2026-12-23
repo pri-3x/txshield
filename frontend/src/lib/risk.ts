@@ -1,35 +1,36 @@
 import type { Confidence, RiskCategory, Severity } from "@txshield/sdk";
 
-export type Tone = "good" | "warning" | "serious" | "critical" | "neutral";
+/** Risk bands. Yellow to red is used for these and nothing else. */
+export type Tone = RiskCategory;
 
-/** Risk bands map onto the fixed status palette. Each also has a distinct
- * label and icon, so the band is never conveyed by color alone. */
-export const CATEGORY: Record<RiskCategory, { label: string; short: string; tone: Tone; icon: string; range: string }> = {
-  low: { label: "Low observed risk", short: "Low", tone: "good", icon: "○", range: "0–19" },
-  moderate: { label: "Moderate", short: "Moderate", tone: "warning", icon: "◔", range: "20–39" },
-  elevated: { label: "Elevated", short: "Elevated", tone: "serious", icon: "◑", range: "40–59" },
-  high: { label: "High", short: "High", tone: "serious", icon: "◕", range: "60–79" },
-  critical: { label: "Critical", short: "Critical", tone: "critical", icon: "●", range: "80–100" },
+export const CATEGORY: Record<RiskCategory, { label: string; range: string; min: number }> = {
+  low: { label: "Low", range: "0–19", min: 0 },
+  moderate: { label: "Moderate", range: "20–39", min: 20 },
+  elevated: { label: "Elevated", range: "40–59", min: 40 },
+  high: { label: "High", range: "60–79", min: 60 },
+  critical: { label: "Critical", range: "80–100", min: 80 },
 };
 
 export const CATEGORY_ORDER: RiskCategory[] = ["low", "moderate", "elevated", "high", "critical"];
 
 export const SEVERITY: Record<Severity, { label: string; tone: Tone; rank: number }> = {
-  info: { label: "Info", tone: "neutral", rank: 0 },
-  low: { label: "Low", tone: "neutral", rank: 1 },
-  medium: { label: "Medium", tone: "warning", rank: 2 },
-  high: { label: "High", tone: "serious", rank: 3 },
+  info: { label: "Info", tone: "low", rank: 0 },
+  low: { label: "Low", tone: "low", rank: 1 },
+  medium: { label: "Medium", tone: "moderate", rank: 2 },
+  high: { label: "High", tone: "high", rank: 3 },
   critical: { label: "Critical", tone: "critical", rank: 4 },
 };
 
 export const CONFIDENCE_LABEL: Record<Confidence, string> = { low: "Low confidence", medium: "Medium confidence", high: "High confidence" };
-export const CONFIDENCE_SHORT: Record<Confidence, string> = { low: "low", medium: "med", high: "high" };
 
-/** Tailwind classes per tone: marker fill, text ink, border, tag. */
-export const TONE_CLASSES: Record<Tone, { dot: string; text: string; border: string; tag: string; fill: string }> = {
-  good: { dot: "bg-good", text: "text-good-ink", border: "border-good", tag: "bg-good-bg text-good-ink", fill: "fill-good" },
-  warning: { dot: "bg-warning", text: "text-warning-ink", border: "border-warning", tag: "bg-warning-bg text-warning-ink", fill: "fill-warning" },
-  serious: { dot: "bg-serious", text: "text-serious-ink", border: "border-serious", tag: "bg-serious-bg text-serious-ink", fill: "fill-serious" },
-  critical: { dot: "bg-critical", text: "text-critical-ink", border: "border-critical", tag: "bg-critical-bg text-critical-ink", fill: "fill-critical" },
-  neutral: { dot: "bg-ink-3", text: "text-ink-2", border: "border-line", tag: "bg-neutral-bg text-neutral-ink", fill: "fill-ink-3" },
+/**
+ * Classes per tone (complete literals, so the compiler sees them). `scope`
+ * sets the tone for the tinted parts in globals.css: verdict, disc, tags.
+ */
+export const TONE: Record<Tone, { scope: string; tag: string; fill: string; stroke: string; ink: string; mark: string }> = {
+  low: { scope: "tone-low", tag: "tone-low tag-tone", fill: "fill-low-mark", stroke: "stroke-low-mark", ink: "text-low-ink", mark: "bg-low-mark" },
+  moderate: { scope: "tone-moderate", tag: "tone-moderate tag-tone", fill: "fill-moderate-mark", stroke: "stroke-moderate-mark", ink: "text-moderate-ink", mark: "bg-moderate-mark" },
+  elevated: { scope: "tone-elevated", tag: "tone-elevated tag-tone", fill: "fill-elevated-mark", stroke: "stroke-elevated-mark", ink: "text-elevated-ink", mark: "bg-elevated-mark" },
+  high: { scope: "tone-high", tag: "tone-high tag-tone", fill: "fill-high-mark", stroke: "stroke-high-mark", ink: "text-high-ink", mark: "bg-high-mark" },
+  critical: { scope: "tone-critical", tag: "tone-critical tag-tone", fill: "fill-critical-mark", stroke: "stroke-critical-mark", ink: "text-critical-ink", mark: "bg-critical-mark" },
 };

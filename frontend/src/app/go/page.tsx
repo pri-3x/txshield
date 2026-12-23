@@ -1,7 +1,7 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { redirect } from "next/navigation";
-import { Notice, PageHeader } from "@/components/ui";
+import { PageHeader, Wrap, linkClass } from "@/components/ui";
 import { searchTarget } from "@/lib/search";
 import { txshield } from "@/lib/txshield";
 
@@ -20,17 +20,19 @@ export default async function GoPage({ searchParams }: { searchParams: Promise<R
   const target = q ? searchTarget(q, chain) : null;
   if (target) redirect(target);
   return (
-    <div className="space-y-4">
-      <PageHeader title="Search" />
-      <Notice tone="warning" title={q ? "Not a transaction hash, address, or analysis ID" : "Enter something to search for"}>
-        <p>
-          Search accepts a 32-byte transaction hash (0x + 64 hex), a 20-byte address (0x + 40 hex), or an analysis ID. To analyze calldata, use the{" "}
-          <Link href="/scan" className="text-accent-ink underline">
-            scanner
-          </Link>
-          .
-        </p>
-      </Notice>
-    </div>
+    <Wrap>
+      <PageHeader
+        title={q ? "That is not something we can look up" : "Nothing to search for"}
+        lead={
+          <>
+            Search takes a transaction hash (0x and 64 characters), an address (0x and 40 characters) or a report ID. To check raw calldata, use the{" "}
+            <Link href="/scan" className={linkClass}>
+              scanner
+            </Link>
+            .
+          </>
+        }
+      />
+    </Wrap>
   );
 }

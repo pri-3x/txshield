@@ -9,11 +9,11 @@
 <body>
 <main>
   <h1>TxShield settings</h1>
-  <p class="lead">TxShield checks each transaction a website asks your wallet to send, before your wallet opens. It never signs, sends, or sees your keys.</p>
+  <p class="lead">TxShield checks each transaction or signature a website asks your wallet for, before your wallet opens. It never signs, sends, or sees your keys.</p>
   <form id="form" novalidate>
     <label for="apiUrl">TxShield API URL</label>
     <input id="apiUrl" name="apiUrl" type="url" required spellcheck="false" autocomplete="off" aria-describedby="apiUrl-hint">
-    <p id="apiUrl-hint" class="hint">Transactions you are asked to sign are sent here for analysis. Use a server you trust, such as your own.</p>
+    <p id="apiUrl-hint" class="hint">Transactions and messages you are asked to sign are sent here for analysis. Use a server you trust, such as your own.</p>
 
     <label for="apiKey">API key (if the server requires one)</label>
     <input id="apiKey" name="apiKey" type="password" spellcheck="false" autocomplete="off" aria-describedby="apiKey-hint">

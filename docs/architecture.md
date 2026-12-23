@@ -1,9 +1,7 @@
 # TxShield Architecture
 
-Status: **Phase 1 design.** Sections marked *(planned)* describe contracts that are
-defined in code (`pkg/interfaces`, `pkg/models`) but whose implementations land in
-later phases. See [`DEVELOPMENT_STATUS.md`](../DEVELOPMENT_STATUS.md) for what
-actually works today.
+See [`DEVELOPMENT_STATUS.md`](../DEVELOPMENT_STATUS.md) for what has been built
+and tested.
 
 ## 1. Goals and non-goals
 
@@ -28,15 +26,18 @@ flowchart LR
     CLI[txshield CLI]
     SDK[TypeScript SDK]
     UI[Next.js dashboard]
+    EXT[Browser extension]
   end
 
   CLI -->|in-process or HTTP| API
   SDK -->|HTTP| API
   UI  -->|HTTP| API
+  EXT -->|HTTP| API
 
   subgraph Core[TxShield engine - Go]
     API[API gateway<br/>validation, limits, request IDs] --> AN[Analyzer<br/>orchestrator]
     AN --> DEC[Decoder]
+    AN --> SIG[Signature reader]
     AN --> SIM[Simulation engine]
     AN --> REP[Reputation module]
     AN --> RULES[Rules engine]
@@ -89,6 +90,13 @@ carrying the request deadline and request ID.
    enabled checks, and recommended actions.
 8. **Persist** (optional). Only when persistence is enabled; subject to retention.
 
+**Signatures** (`Analyzer.AnalyzeSignature`) take a shorter path: the message is
+interpreted (`internal/security/signature`) into permissions, transfers, orders
+or a sign-in; contract facts, reputation and source lookups are gathered for the
+addresses it names; signature rules and the approval and interaction rules run;
+scoring and report are shared with transactions. A Safe transaction in the
+message is also analyzed as the transaction it is. Nothing is stored.
+
 ## 4. Module contracts
 
 All cross-module contracts live in `pkg/interfaces` so that new detectors,
@@ -99,18 +107,20 @@ the orchestrator. Data types live in `pkg/models`. Error kinds live in
 | Module | Package | Contract | Notes |
 |---|---|---|---|
 | API gateway | `internal/api` | `http.Handler` | Middleware: security headers, request ID, recovery, access log, CORS allowlist, optional API keys, per-IP rate limit, timeout, body limit, metrics. OpenAPI generated from handler types. |
-| Decoder | `internal/decoder` | `interfaces.Decoder` | Built-in ABIs for ERC-20/721/1155, Permit/Permit2, Uniswap V2/V3 routers, Multicall. |
+| Decoder | `internal/decoder` | `interfaces.Decoder` | Built-in ABIs for ERC-20/721/1155, Permit/Permit2, Uniswap V2/V3 routers, Multicall, Safe, account batches. |
 | Analyzer | `internal/analyzer` | concrete orchestrator | Depends only on interfaces; constructed by DI in `cmd/txshield`. |
 | Simulator | `internal/simulator` | `interfaces.Simulator` | `anvil` (fork) backend first; `rpc-trace` (eth_call + debug_traceCall) fallback. |
 | Rules engine | `internal/security/rules` | `interfaces.Rule`, `interfaces.RuleEngine` | Registry of rules; each has stable ID, e.g. `TXS-APPROVAL-001`. |
 | Approval analyzer | `internal/security/approvals` | `interfaces.Rule` (+ allowance reader) | Decodes approve / increaseAllowance / setApprovalForAll / permit / Permit2. |
-| Reputation | `internal/security/reputation` | `interfaces.ReputationProvider` (returns `[]ReputationRecord`) | Postgres records, JSON allow/block lists, external adapters; `Effective()` resolution policy. |
+| Signatures | `internal/security/signature` | functions + `interfaces.Rule` | EIP-712 parser and hasher, interpretation of known structures, `TXS-SIGN-*` rules. |
+| Source code | `internal/verify` | `interfaces.SourceVerifier` | Optional Sourcify and Etherscan lookups, cached. |
+| Reputation | `internal/security/reputation` | `interfaces.ReputationProvider` (returns `[]ReputationRecord`) | Postgres records, JSON allow/block lists, downloaded feeds, external adapters; `Effective()` resolution policy. |
 | Risk scoring | `internal/security/scoring` | `interfaces.RiskScorer` | Deterministic; config-driven weights; see `docs/risk-scoring.md`. |
 | Shared helpers | `internal/security/core` | functions | Call-tree walk with msg.sender tracking, address collection, finding builder. |
 | EVM access | `internal/evm` | `interfaces.ChainReader` | Chain registry, RPC client with retries/backoff/circuit breaker. |
 | Persistence | `internal/storage` | `interfaces.AnalysisStore` | PostgreSQL via pgx; optional; privacy options applied before storing; retention purge worker. |
 | SSRF guard | `internal/netguard` | functions | Public-IP checks at resolution and dial time for user-supplied URLs. |
-| Cache | `internal/cache` | `interfaces.Cache` | Redis optional; in-memory LRU fallback. |
+| Cache | `internal/cache` | `interfaces.Cache` | Redis optional; in-memory LRU fallback. Also backs rate limits shared by several replicas. |
 | Config | `internal/config` | `config.Config` | Env-based (12-factor), validated at startup. |
 
 ### 4.1 Rule contract

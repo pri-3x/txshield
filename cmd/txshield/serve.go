@@ -90,6 +90,8 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		log.Info("persistence disabled (TXSHIELD_DATABASE_URL not set)")
 	}
 
+	var shared interfaces.Cache
+	var limiter api.SharedLimiter
 	if cfg.Redis.URL != "" {
 		r, err := cache.OpenRedis(cfg.Redis.URL)
 		if err != nil {
@@ -97,6 +99,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		}
 		closers = append(closers, func() { _ = r.Close() })
 		checks = append(checks, cache.RedisHealth{R: r})
+		shared, limiter = r, r
 	}
 	defer func() {
 		for i := len(closers) - 1; i >= 0; i-- {
@@ -111,7 +114,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 	}
 	log.Info("chains configured", "count", len(chains), "endpoints", redacted, "simulator", cfg.Simulation.Backend)
 
-	engine, engineChecks, closeEngine, err := buildEngine(cfg, pool)
+	engine, engineChecks, closeEngine, err := buildEngine(ctx, cfg, pool, shared, log)
 	if err != nil {
 		return err
 	}
@@ -124,7 +127,7 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 
 	srv := &http.Server{
 		Addr:              cfg.HTTP.Addr,
-		Handler:           api.New(api.Deps{Config: cfg, Logger: log, Metrics: m, Checks: checks, Engine: engine}),
+		Handler:           api.New(api.Deps{Config: cfg, Logger: log, Metrics: m, Checks: checks, Engine: engine, Limiter: limiter}),
 		ReadHeaderTimeout: cfg.HTTP.ReadHeaderTimeout,
 		ReadTimeout:       cfg.HTTP.ReadTimeout,
 		WriteTimeout:      cfg.HTTP.WriteTimeout,

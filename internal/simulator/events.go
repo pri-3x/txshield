@@ -6,6 +6,7 @@ package simulator
 import (
 	"fmt"
 	"math/big"
+	"slices"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -45,6 +46,56 @@ type ParsedEvents struct {
 }
 
 func addrTopic(h common.Hash) string { return common.BytesToAddress(h.Bytes()).Hex() }
+
+// Addresses that logs of native transfers come from. They look like ERC-20
+// Transfer events, but no contract is there:
+//   - 0xff..fe: chains with EIP-7708 log every native transfer from it, and
+//     Geth uses it for the pseudo-logs of eth_simulateV1's traceTransfers.
+//   - 0xEeee..EEeE (ERC-7528): traceTransfers in the execution-apis spec and
+//     in some clients, such as Anvil.
+var nativeTransferEmitters = [...]common.Address{
+	common.HexToAddress("0xfffffffffffffffffffffffffffffffffffffffe"),
+	common.HexToAddress("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"),
+}
+
+// splitNativeTransfers separates logs that record native value moves from logs
+// emitted by contracts. A node can log each move from both addresses, so the
+// transfers of one address are returned: the one that logged more.
+func splitNativeTransfers(logs []RawLog) ([]models.AssetTransfer, []RawLog) {
+	var native [len(nativeTransferEmitters)][]models.AssetTransfer
+	rest := make([]RawLog, 0, len(logs))
+	for _, l := range logs {
+		i := slices.Index(nativeTransferEmitters[:], l.Address)
+		if i < 0 {
+			rest = append(rest, l)
+			continue
+		}
+		if len(l.Topics) == 3 && l.Topics[0] == topicTransfer && len(l.Data) == 32 {
+			amt := new(big.Int).SetBytes(l.Data)
+			if amt.Sign() > 0 {
+				native[i] = append(native[i], models.AssetTransfer{
+					Asset: models.AssetRef{Kind: models.AssetNative},
+					From:  addrTopic(l.Topics[1]), To: addrTopic(l.Topics[2]), Amount: models.QuantityFromBig(amt),
+				})
+			}
+		}
+	}
+	if len(native[1]) > len(native[0]) {
+		return native[1], rest
+	}
+	return native[0], rest
+}
+
+// nativeTransfers picks the record of native value moves to report. The trace
+// and the chain's own logs describe the same moves, so they are never added
+// up. The trace is preferred: it exists on every chain. The logs are used when
+// they saw more, which happens when there is no trace or it was cut short.
+func nativeTransfers(trace ConvertedTrace, logged []models.AssetTransfer) []models.AssetTransfer {
+	if len(logged) > len(trace.NativeTransfers) {
+		return logged
+	}
+	return trace.NativeTransfers
+}
 
 // ParseLogs interprets ERC-20/721/1155 and WETH events. Events are matched by
 // topic and shape only: any contract can emit them, so tokens are always

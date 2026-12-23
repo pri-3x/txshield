@@ -50,6 +50,7 @@ console.log(result.verdict);      // never says "safe"
 | Method | Endpoint | Returns |
 |---|---|---|
 | `analyze(input, opts?)` | `POST /api/v1/analyze` | `AnalysisResult` (risk report plus `riskScore`/`riskCategory`) |
+| `analyzeSignature(input, opts?)` | `POST /api/v1/signatures/analyze` | `SignatureResult` (what signing a message would allow; never stored) |
 | `simulate(input, opts?)` | `POST /api/v1/simulate` | `SimulationResult` (a revert resolves with `status: "reverted"`) |
 | `analyzeApprovals(input, opts?)` | `POST /api/v1/approvals/analyze` | `ApprovalAnalysis` (grants, current on-chain state, approval findings) |
 | `decode({ data, to?, value?, abi? })` | `POST /api/v1/decode` | `DecodedCall` (offline, nothing stored) |
@@ -66,6 +67,8 @@ Transaction input:
 - `chainId`, `from`, and `to` (omit `to` to deploy)
 - `value`, `gas`, `gasPrice` **or** `maxFeePerGas` + `maxPriorityFeePerGas`
 - `data` (0x-hex)
+- `calls`: a batch sent as one request (EIP-5792 `wallet_sendCalls`), each with
+  `to`, `value?`, `data?`; replaces `to`, `value`, and `data`
 - `block` (`"latest"`, `"safe"`, `"finalized"`, a number, or a hash)
 
 Quantities accept `bigint`, safe-integer `number`, or decimal / 0x-hex
@@ -76,6 +79,24 @@ Quantities accept `bigint`, safe-integer `number`, or decimal / 0x-hex
 - `simulate`
 - `persist`
 - `rpcUrl`: only if the server allows caller endpoints
+
+### Signing requests
+
+Pass exactly what the wallet was asked to sign. The signature itself is not
+needed; do not send it.
+
+```ts
+const check = await shield.analyzeSignature({
+  chainId: 1,
+  from: "0x...",
+  method: "eth_signTypedData_v4", // or _v3, eth_signTypedData, personal_sign, eth_sign
+  typedData,                      // or `message` for personal_sign and eth_sign
+});
+
+console.log(check.signature.description); // "Let 0x... use an unlimited amount of token 0x..."
+console.log(check.approvals);             // permissions the signature hands out
+console.log(check.outgoing, check.incoming); // what an order or signed transfer trades
+```
 
 Every method returns a promise and reports every failure, including
 client-side validation, by **rejecting**. Nothing throws synchronously.

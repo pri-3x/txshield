@@ -45,8 +45,15 @@ type ContractInfo struct {
 	CodeSize       int      `json:"codeSize"`
 	IsProxy        bool     `json:"isProxy"`
 	Implementation string   `json:"implementation,omitempty"`
-	Verified       *bool    `json:"verified,omitempty"` // nil when no verification source is configured
+	Verified       *bool    `json:"verified,omitempty"` // source code published; for a proxy, that of the implementation. nil when not checked
 	Standards      []string `json:"standards,omitempty"`
 	Name           string   `json:"name,omitempty"`
 	AtBlock        uint64   `json:"atBlock"`
+}
+
+// SourceStatus says whether a contract's source code is published.
+type SourceStatus struct {
+	Verified bool   `json:"verified"`
+	Name     string `json:"name,omitempty"`   // contract name in the source code (untrusted)
+	Source   string `json:"source,omitempty"` // registry that has it
 }

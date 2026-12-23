@@ -27,6 +27,22 @@
     <p>Approves an unlimited TUSD allowance to <code>0x…dEaD</code>, which is on the example blocklist.</p>
     <button id="approve" class="warn">Enable trading</button>
   </section>
+  <section class="card">
+    <h2>4. "Verify your wallet"</h2>
+    <p>Asks for a signature, not a transaction. It is a permit that lets the same blocklisted address take all your TUSD.</p>
+    <button id="permit" class="warn">Verify wallet</button>
+  </section>
+  <section class="card">
+    <h2>5. Sign in</h2>
+    <p>A normal sign-in message for this site, and one for a different site.</p>
+    <button id="login" class="alt">Sign in</button>
+    <button id="fakelogin" class="warn">Sign in (for another site)</button>
+  </section>
+  <section class="card">
+    <h2>6. Send several calls at once</h2>
+    <p>One wallet batch: a small ETH transfer with the approval from step 3 hidden behind it.</p>
+    <button id="batch" class="warn">Send batch</button>
+  </section>
 
   <h2>Log</h2>
   <pre id="log" aria-live="polite"></pre>

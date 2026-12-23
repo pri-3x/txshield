@@ -1,6 +1,9 @@
 package api
 
 import (
+	"context"
+	"errors"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
@@ -148,5 +151,44 @@ func TestRateLimitAppliesBeforeAuth(t *testing.T) {
 	}
 	if codes[0] != http.StatusUnauthorized || codes[1] != http.StatusUnauthorized || codes[2] != http.StatusTooManyRequests {
 		t.Fatalf("codes = %v", codes)
+	}
+}
+
+type fakeShared struct {
+	wait  time.Duration
+	err   error
+	calls int
+	keys  []string
+}
+
+func (f *fakeShared) Take(_ context.Context, key string, _ float64, _ int) (time.Duration, error) {
+	f.calls++
+	f.keys = append(f.keys, key)
+	return f.wait, f.err
+}
+
+func TestSharedLimiterFallsBack(t *testing.T) {
+	ctx := context.Background()
+	shared := &fakeShared{wait: 3 * time.Second}
+	l := newLimiter("ip", 1, 2, shared, slog.New(slog.DiscardHandler))
+	if ok, wait := l.take(ctx, "a"); ok || wait != 3*time.Second || shared.keys[0] != "ip:a" {
+		t.Fatalf("the shared count decides: %v %s %v", ok, wait, shared.keys)
+	}
+	// With the shared store down, this process still limits on its own and
+	// does not ask again for every request.
+	shared.err = errors.New("down")
+	got := 0
+	for range 5 {
+		if ok, _ := l.take(ctx, "a"); ok {
+			got++
+		}
+	}
+	if got != 2 || shared.calls != 2 {
+		t.Fatalf("allowed %d of 5 with a burst of 2; asked the store %d times", got, shared.calls)
+	}
+	l.downUntil.Store(0)
+	shared.err, shared.wait = nil, 0
+	if ok, _ := l.take(ctx, "a"); !ok {
+		t.Fatal("must use the shared store again when it is back")
 	}
 }

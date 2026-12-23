@@ -1,0 +1,99 @@
+{
+  "id": "86e69e83-4f90-43c7-81dc-2d0c503375a5",
+  "requestId": "dfcef1967a57f82cb78ad97f",
+  "engineVersion": "dev",
+  "analyzedAt": "2026-12-22T18:00:12.730528Z",
+  "signature": {
+    "chainId": 31337,
+    "chainName": "Anvil (local)",
+    "from": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "method": "personal_sign",
+    "kind": "sign_in",
+    "standard": "eip4361",
+    "description": "Sign in to app.example.org",
+    "text": "app.example.org wants you to sign in with your Ethereum account:\n0x70997970C51812dc3A010C7d01b50e0d17dc79C8\n\nWelcome back.\n\nURI: http://app.example.org\nVersion: 1\nChain ID: 31337\nNonce: 8f3k2l1m\nIssued At: 2026-12-22T10:00:00Z",
+    "signIn": {
+      "domain": "app.example.org",
+      "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "statement": "Welcome back.",
+      "uri": "http://app.example.org",
+      "chainId": "31337"
+    }
+  },
+  "risk": {
+    "score": 60,
+    "category": "high",
+    "confidence": "high",
+    "contributions": [
+      {
+        "fingerprint": "TXS-SIGN-006",
+        "ruleId": "TXS-SIGN-006",
+        "points": 45,
+        "reason": "high severity (45) x high confidence (1.00) x fact source (1.00)"
+      },
+      {
+        "fingerprint": "floor",
+        "points": 15,
+        "reason": "high finding TXS-SIGN-006 with high confidence sets a minimum score of 60"
+      }
+    ]
+  },
+  "verdict": "High risk: 1 finding(s) require review before signing.",
+  "findings": [
+    {
+      "ruleId": "TXS-SIGN-006",
+      "title": "Sign-in message is for a different site",
+      "description": "The message signs in to app.example.org, but 127.0.0.1:5180 is asking for it.",
+      "category": "signature",
+      "severity": "high",
+      "confidence": "high",
+      "source": "fact",
+      "evidence": [
+        {
+          "type": "signed_message",
+          "detail": "domain in the message and origin of the request",
+          "source": "fact",
+          "data": {
+            "domain": "app.example.org",
+            "origin": "127.0.0.1:5180"
+          }
+        }
+      ],
+      "mitigation": "Do not sign. Open the real site yourself and sign in there.",
+      "falsePositiveNotes": "Test deployments, embedded pages, and sites that moved to a new address sometimes keep the old domain in their sign-in message.",
+      "fingerprint": "TXS-SIGN-006"
+    }
+  ],
+  "approvals": [],
+  "outgoing": [],
+  "incoming": [],
+  "recommendations": [
+    "Do not sign. Open the real site yourself and sign in there.",
+    "Check that you started this request yourself, and that the address in your browser is the site you meant to visit."
+  ],
+  "enabledChecks": [
+    "TXS-APPROVAL-001",
+    "TXS-APPROVAL-002",
+    "TXS-APPROVAL-003",
+    "TXS-APPROVAL-004",
+    "TXS-APPROVAL-005",
+    "TXS-APPROVAL-006",
+    "TXS-APPROVAL-007",
+    "TXS-INTERACT-001",
+    "TXS-INTERACT-002",
+    "TXS-INTERACT-004",
+    "TXS-SIGN-001",
+    "TXS-SIGN-002",
+    "TXS-SIGN-003",
+    "TXS-SIGN-004",
+    "TXS-SIGN-005",
+    "TXS-SIGN-006",
+    "TXS-SIGN-007",
+    "TXS-SIGN-008",
+    "TXS-SIGN-009",
+    "reputation:local",
+    "reputation:list:example-blocklist",
+    "contract-facts"
+  ],
+  "disclaimer": "TxShield reports what its enabled checks could read in this message. A signature can be used later, by anyone who holds it, and what a contract does with it cannot be simulated in advance."
+}

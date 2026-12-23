@@ -1,15 +1,15 @@
 # TxShield
 
 **Open-source EVM transaction security & simulation engine.** TxShield analyzes an
-unsigned transaction *before* it is signed: it decodes the call, simulates it on a
-local fork, checks for dangerous approvals and suspicious interactions, and returns
-a transparent, explainable risk report.
+unsigned transaction or message *before* it is signed: it decodes the call,
+simulates it on a local fork, checks for dangerous approvals and suspicious
+interactions, and returns a transparent, explainable risk report.
 
-> **Project status: Phase 7 of 8 complete.** The analysis engine, fork
-> simulation, REST API (OpenAPI 3.1), CLI, TypeScript SDK, and the security
-> dashboard all work end to end. Phase 8 (hardening and release preparation)
-> remains. See [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md)
-> for exactly what works.
+> **Project status: complete, not yet released.** The analysis engine, fork
+> simulation, signature checks, REST API (OpenAPI 3.1), CLI, TypeScript SDK,
+> dashboard and browser extension all work end to end. Nothing has been
+> published yet. See [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md) for
+> exactly what was tested and what was not.
 
 TxShield never asks for private keys, never signs, and never broadcasts. It will
 never call a transaction "safe": its strongest positive verdict is *"No significant
@@ -26,10 +26,13 @@ risks detected by enabled checks."*
 | Transaction input validation (`pkg/models.ParseTransaction`) | ✅ |
 | PostgreSQL schema + migrations | ✅ |
 | Docker image, Docker Compose stack, GitHub Actions CI | ✅ (Compose stack not yet run end-to-end; see status file) |
-| Offline calldata decoder: ERC-20/721/1155, Permit/Permit2, Uniswap V2/V3/Universal Router, Multicall/Multicall3, Safe, proxy upgrades, nested calls, user ABIs | ✅ ([docs](docs/decoder.md)) |
+| Offline calldata decoder: ERC-20/721/1155, Permit/Permit2, Uniswap V2/V3/Universal Router, Multicall/Multicall3, Safe (transactions, MultiSend, owner and module changes), wallet batches, proxy upgrades, nested calls, user ABIs | ✅ ([docs](docs/decoder.md)) |
 | `txshield decode` CLI (text and JSON output) | ✅ |
-| Security engine: 29 rules (approvals, reputation, value transfer, dangerous patterns), pluggable engine with panic/timeout isolation | ✅ ([rules](docs/security-rules.md)) |
-| Reputation: JSON allow/block lists, Postgres records, external-adapter interface | ✅ |
+| Security engine: 38 rules (approvals, reputation, value transfer, dangerous patterns, signatures), pluggable engine with panic/timeout isolation | ✅ ([rules](docs/security-rules.md)) |
+| Signature checks: Permit, Permit2, EIP-3009, Seaport orders, Safe transactions, sign-in messages, unreadable data ([guide](docs/api.md#signatures)) | ✅ |
+| Wallet batches (EIP-5792 `wallet_sendCalls`), simulated as one transaction | ✅ |
+| Reputation: JSON allow/block lists, downloaded blocklist feeds, Postgres records, external-adapter interface | ✅ |
+| Source-code lookup (Sourcify, Etherscan), off by default | ✅ |
 | Risk scoring 0–100 with dedup, decay, floors, per-finding contributions | ✅ ([method](docs/risk-scoring.md)) |
 | `txshield analyze` (offline: calldata + reputation lists; exit code 3 on high risk) | ✅ |
 | Fork simulation (Anvil worker pool), `rpc-simulate` (`eth_simulateV1`) and `rpc-trace` backends, traces, events, balance diffs | ✅ ([design](docs/simulation.md)) |
@@ -39,10 +42,10 @@ risks detected by enabled checks."*
 | Solidity fixtures (malicious + benign) executed on local Anvil in CI | ✅ |
 | REST API: analyze, simulate, approvals, address inspector, history, stats ([guide](docs/api.md), OpenAPI at `/api/v1/openapi.json`) | ✅ |
 | Persistence with privacy defaults (sender and calldata not stored unless enabled), retention purge | ✅ |
-| Per-client rate limiting, optional API keys, CORS allowlist, SSRF guard for opt-in user RPC URLs | ✅ |
+| Per-client rate limiting (shared between replicas through Redis), optional API keys, CORS allowlist, SSRF guard for opt-in user RPC URLs | ✅ |
 | CLI `approval-check` (current on-chain allowance / operator / Permit2) | ✅ |
 | TypeScript SDK `@txshield/sdk`: typed (generated from OpenAPI), validation, timeouts, retries, ESM + CJS ([README](sdk/typescript/README.md)) | ✅ (not yet published to npm) |
-| Dashboard (Next.js): overview, scanner (parameters / tx hash / calldata), security report, history, address inspector ([README](frontend/README.md)) | ✅ |
+| Dashboard (Next.js): overview, scanner (transaction / signature / tx hash / calldata), security report, history, address inspector ([README](frontend/README.md)) | ✅ |
 | Release hardening: independent security review with fixes, [benchmarks](docs/benchmarks.md), release workflow (binaries, multi-arch images with SBOM and provenance) | ✅ |
 
 ## Quick start
@@ -117,13 +120,15 @@ All configuration comes from `TXSHIELD_*` environment variables; see
 | `TXSHIELD_HTTP_ADDR` | `127.0.0.1:8080` | Listen address. Loopback by default; the Docker image sets `:8080`. |
 | `TXSHIELD_RPC_URLS` | — | `chainId=url` pairs, comma-separated. Operator-trusted; redacted in logs; never returned by the API. |
 | `TXSHIELD_DATABASE_URL` | — | Enables persistence. Empty means stateless. |
-| `TXSHIELD_REDIS_URL` | — | Optional cache. |
+| `TXSHIELD_REDIS_URL` | — | Optional cache; also shares rate limits between replicas. |
 | `TXSHIELD_ALLOW_USER_RPC` | `false` | Whether API clients may supply RPC URLs (https only, SSRF-guarded, rpc-trace simulation only). |
 | `TXSHIELD_SIMULATOR` | `anvil` | `anvil`, `rpc-simulate` (`eth_simulateV1`, fastest, works on public RPCs), `rpc-trace`, or `none`. |
 | `TXSHIELD_INSTALL_TOKENS` | `false` | Anonymous per-install tokens for the browser extension; their analyses are never stored. See [API docs](docs/api.md#install-tokens-browser-extension). |
 | `TXSHIELD_API_KEYS` | — | When set, `/api/` routes require `Authorization: Bearer <key>`. |
 | `TXSHIELD_RATE_LIMIT_RPS` / `_BURST` | `5` / `20` | Per-client-IP limit on `/api/` routes. |
 | `TXSHIELD_REPUTATION_FILES` | — | Comma-separated JSON allow/block lists. |
+| `TXSHIELD_REPUTATION_FEEDS` | — | Blocklists to download and refresh: `name=https://…`, comma-separated. |
+| `TXSHIELD_SOURCE_VERIFICATION` | — | `sourcify`, `etherscan` or both: look up published source code. Sends contract addresses to them. See [API docs](docs/api.md#outside-data-sources). |
 | `TXSHIELD_CORS_ORIGINS` | — | Allowed browser origins (no wildcards). |
 | `TXSHIELD_STORE_SENDER` | `false` | Persist sender addresses (privacy). |
 | `TXSHIELD_RETENTION_DAYS` | `30` | Retention for stored analyses. |
@@ -132,8 +137,8 @@ All configuration comes from `TXSHIELD_*` environment variables; see
 ## Browser extension
 
 [`extension/`](extension/README.md) is a Chrome/Edge/Brave extension
-(prototype) that checks each transaction a website asks your wallet to send,
-before the wallet opens, and shows a plain-language warning ("Don't sign
+(prototype) that checks each transaction, batch and message a website asks your
+wallet to send or sign, before the wallet opens, and shows a plain-language warning ("Don't sign
 this. It sends 1,000 TUSD* and NFT #1 out of your wallet, and you receive
 nothing."). It uses a TxShield API you configure.
 
@@ -181,7 +186,8 @@ cmd/txshield/        CLI + server entrypoint (dependency wiring)
 internal/api/        HTTP gateway: routing, middleware, handlers, generated OpenAPI
 internal/config/     env configuration + validation
 internal/decoder/    offline calldata decoder (signature parser, ABI registry, nested calls)
-internal/security/   rules engine, approvals, reputation, scoring
+internal/security/   rules engine, approvals, signatures, reputation, scoring
+internal/verify/     source-code lookups (Sourcify, Etherscan)
 internal/analyzer/   orchestration + report generation
 internal/evm/        read-only RPC client, chain registry, contract inspector
 internal/simulator/  Anvil fork simulator, rpc-trace fallback, event/trace parsing
@@ -189,7 +195,7 @@ internal/logging/    slog setup + untrusted-string sanitizer
 internal/metrics/    Prometheus collectors
 internal/storage/    PostgreSQL analysis store (privacy options, retention)
 internal/netguard/   SSRF guard for user-supplied URLs
-internal/cache/      Redis cache
+internal/cache/      Redis cache and shared rate limits
 pkg/models/          public data types (transaction, findings, simulation, report)
 pkg/interfaces/      module contracts (Decoder, Rule, Simulator, ReputationProvider, ...)
 pkg/txerrors/        structured errors -> HTTP status / exit codes
@@ -199,8 +205,10 @@ tests/fixtures/      malicious/benign scenario fixtures (synthetic) + generator
 configs/reputation/  example reputation list (placeholder entry only)
 sdk/typescript/      @txshield/sdk TypeScript client
 frontend/            Next.js dashboard
+extension/           browser extension (Manifest V3), demo dApp, end-to-end test
+deploy/oracle/       single-VM deployment with HTTPS
 contracts/           Solidity test fixtures (Foundry); deliberately malicious ones included
-docs/                architecture, threat model
+docs/                architecture, threat model, API, rules, scoring
 ```
 
 ## Documentation

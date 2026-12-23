@@ -13,6 +13,29 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **Signature checks** (`POST /api/v1/signatures/analyze`, SDK
+  `analyzeSignature`): says what an EIP-712 or plain message would allow.
+  Understands Permit (EIP-2612, DAI, NFT), Permit2, EIP-3009 transfers, Seaport
+  orders, Safe transactions and sign-in messages (EIP-4361), and flags unknown
+  or unreadable data. Nine new rules (`TXS-SIGN-001` to `-009`). Never stored.
+- **Batches**: `calls` on `/analyze` and `/simulate` for EIP-5792
+  `wallet_sendCalls`, simulated in order as one transaction. The decoder reads
+  smart-account batches, Safe `multiSend`, and Safe owner, module and guard
+  changes.
+- **Blocklist feeds** (`TXSHIELD_REPUTATION_FEEDS`): downloaded over HTTPS and
+  refreshed every 6 hours. A feed can warn about an address, never clear one.
+- **Source-code lookup** (`TXSHIELD_SOURCE_VERIFICATION`): Sourcify and
+  Etherscan, off by default. Makes `TXS-INTERACT-004` active.
+- **Shared rate limits**: with Redis configured, all replicas count together,
+  and fall back to their own counters when Redis is unreachable.
+- **`TXSHIELD_BLOCK_CACHE`** (default 1 s): reuses the latest block number
+  between requests, saving one RPC round trip.
+- **Extension**: checks signatures, batches and permission requests, not only
+  transactions; works in embedded frames; stops with a warning when something
+  cannot be checked; opens the full report in the dashboard. New end-to-end
+  test in a real browser (`npm run test:e2e`).
+- **Dashboard**: signature scanner and report, batches, links from the
+  extension that never reach a server log.
 - **`rpc-simulate` simulator** (`TXSHIELD_SIMULATOR=rpc-simulate`): one
   `eth_simulateV1` round trip with native transfer tracing, plus one for the
   sender's token balance diffs; falls back to `rpc-trace`. Works with public
@@ -20,7 +43,7 @@ The release workflow publishes the section whose heading matches the tag
   RPC).
 - **Anonymous install tokens** (`TXSHIELD_INSTALL_TOKENS`, `POST
   /api/v1/install`) for the browser extension: stateless HMAC tokens, limited
-  to analyze/decode/info, rate limited per token, never persisted.
+  to analyze/signatures/decode/info, rate limited per token, never persisted.
 - **Latency visibility**: `Server-Timing` header and
   `txshield_analysis_stage_duration_seconds{stage}`.
 - **Extension**: fetches and stores an install token automatically (replaced
@@ -29,6 +52,9 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Changed
 
+- **Dashboard redesigned**: a dark glass theme, a one-sentence verdict with the
+  score as a ring, what leaves the wallet, what comes back and what can be taken
+  later, and a list of every check with its outcome. There is no light theme.
 - Simulation now runs in parallel with reputation and contract lookups for
   the addresses named in calldata; token symbol lookups run in parallel and are
   cached; contract inspection reads proxy slots in parallel and caches token
@@ -37,6 +63,18 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Fixed
 
+- Sending ETH on a chain that logs native transfers (EIP-7708, such as Sepolia)
+  was reported as an unknown token leaving the wallet by the `anvil` and
+  `rpc-trace` simulators, so a harmless send scored 34. With `rpc-simulate`,
+  nodes that log a transfer twice made the amount count double.
+- A signed permission for a token contract that does not exist on the chain
+  skipped the approval rules, so an unlimited permit to a blocklisted spender
+  scored 8. A signature can be used later, so it is now judged as if the
+  contract exists, and the report says that it does not.
+- Dashboard: "Blocklisted address: Nothing found" was shown for a request that
+  gives a blocklisted address a permission. The row is now flagged too.
+- With sender storage off, the sender's address could still be stored as the
+  target of a transaction to oneself. It is now left out.
 - Addresses that only appear in the simulation (asset senders and recipients,
   moved tokens, spenders of simulated approvals) are now checked against
   reputation lists. A drainer forwarding funds to a blocklisted collection

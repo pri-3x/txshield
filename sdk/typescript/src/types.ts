@@ -33,6 +33,11 @@ export type HealthResponse = S["HealthResponse"];
 export type ErrorDetail = S["ErrorDetail"];
 export type FieldError = S["FieldError"];
 export type TransactionLookup = S["TransactionLookup"];
+export type SignatureReport = S["SignatureReport"];
+export type SignatureSummary = S["SignatureSummary"];
+export type SignedAsset = S["SignedAsset"];
+export type SignatureMethod = SignatureSummary["method"];
+export type SignatureKind = SignatureSummary["kind"];
 
 /** Input of `decode()`: calldata, optionally with target, value, and ABI. */
 export interface DecodeInput {
@@ -49,6 +54,13 @@ export type Confidence = Finding["confidence"];
 /** An integer: bigint, a safe-integer number, or a decimal / 0x-hex string. */
 export type Quantity = bigint | number | string;
 
+/** One call of a batch. */
+export interface CallInput {
+  to: string;
+  value?: Quantity;
+  data?: string;
+}
+
 /** Transaction fields accepted by analysis and simulation calls. */
 export interface TransactionInput {
   chainId: number | bigint;
@@ -57,6 +69,11 @@ export interface TransactionInput {
   to?: string;
   value?: Quantity;
   data?: string;
+  /**
+   * A batch the wallet would send as one request (EIP-5792
+   * `wallet_sendCalls`), up to 100 calls. Replaces `to`, `value` and `data`.
+   */
+  calls?: CallInput[];
   gas?: Quantity;
   /** Legacy fee. Mutually exclusive with the EIP-1559 fields. */
   gasPrice?: Quantity;
@@ -81,13 +98,33 @@ export interface SimulateInput extends TransactionInput {
   rpcUrl?: string;
 }
 
-/** A risk report with convenience accessors for the headline numbers. */
-export type AnalysisResult = RiskReport & {
+/** A wallet signing request. The signature itself is never needed; do not send it. */
+export interface SignatureInput {
+  /** The network the wallet is connected to. */
+  chainId: number | bigint;
+  /** The account that would sign. */
+  from: string;
+  method: SignatureMethod;
+  /** EIP-712 payload (object, or the JSON string wallets receive), for the `eth_signTypedData` methods. */
+  typedData?: unknown;
+  /** Text or 0x-hex data, for `personal_sign` and `eth_sign`. */
+  message?: string;
+  /** Web origin asking for the signature. Used only to check sign-in messages. */
+  origin?: string;
+}
+
+interface Headline {
   /** Same as `risk.score` (0-100). A low score is not a safety guarantee. */
   riskScore: number;
   /** Same as `risk.category`. */
   riskCategory: RiskCategory;
-};
+}
+
+/** A risk report with convenience accessors for the headline numbers. */
+export type AnalysisResult = RiskReport & Headline;
+
+/** A signature report with convenience accessors for the headline numbers. */
+export type SignatureResult = SignatureReport & Headline;
 
 export interface ListAnalysesQuery {
   limit?: number;

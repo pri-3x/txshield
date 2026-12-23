@@ -1,5 +1,5 @@
 import { TxShieldError } from "./errors.js";
-import type { AnalyzeInput, DecodeInput, FieldError, Quantity, SimulateInput, TransactionInput } from "./types.js";
+import type { AnalyzeInput, DecodeInput, FieldError, Quantity, SignatureInput, SimulateInput, TransactionInput } from "./types.js";
 
 const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
 const HEX_DATA = /^0x(?:[0-9a-fA-F]{2})*$/;
@@ -8,6 +8,8 @@ const HEX_QTY = /^0x[0-9a-fA-F]+$/;
 const BLOCK_HASH = /^0x[0-9a-fA-F]{64}$/;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const MAX_CHAIN_ID = 2n ** 53n - 1n;
+const MAX_BATCH_CALLS = 100;
+const TYPED_DATA_METHODS = new Set(["eth_signTypedData_v4", "eth_signTypedData_v3", "eth_signTypedData"]);
 
 /** Wire format of a transaction (what the API expects). */
 export interface WireTransaction {
@@ -21,6 +23,7 @@ export interface WireTransaction {
   maxFeePerGas?: string;
   maxPriorityFeePerGas?: string;
   block?: string;
+  calls?: { to: string; value?: string; data?: string }[];
 }
 
 /**
@@ -61,27 +64,54 @@ function quantity(field: string, v: Quantity | undefined, errs: FieldError[]): s
   return n.toString();
 }
 
-/** Validates and converts a transaction to wire format, reporting every problem at once. */
-export function toWireTransaction(tx: TransactionInput): WireTransaction {
-  const errs: FieldError[] = [];
-  let chainId = 0;
+function chain(v: number | bigint, errs: FieldError[]): number {
   try {
-    const c = BigInt(tx.chainId);
-    if (c < 1n || c > MAX_CHAIN_ID) errs.push({ field: "chainId", message: "must be between 1 and 2^53-1" });
-    else chainId = Number(c);
+    const c = BigInt(v);
+    if (c >= 1n && c <= MAX_CHAIN_ID) return Number(c);
+    errs.push({ field: "chainId", message: "must be between 1 and 2^53-1" });
   } catch {
     errs.push({ field: "chainId", message: "must be an integer" });
   }
+  return 0;
+}
+
+/** Validates the calls of a batch. */
+function batchCalls(tx: TransactionInput, errs: FieldError[]): WireTransaction["calls"] {
+  if (tx.to || tx.data !== undefined || tx.value !== undefined) errs.push({ field: "calls", message: "cannot be combined with to, value, or data" });
+  if (!Array.isArray(tx.calls)) {
+    errs.push({ field: "calls", message: "must be an array" });
+    return undefined;
+  }
+  if (tx.calls.length > MAX_BATCH_CALLS) {
+    errs.push({ field: "calls", message: `must not contain more than ${MAX_BATCH_CALLS} calls` });
+    return undefined;
+  }
+  return tx.calls.map((c, i) => {
+    const at = `calls[${i}]`;
+    if (!isAddress(c?.to)) errs.push({ field: `${at}.to`, message: "must be a 0x-prefixed 20-byte address" });
+    if (c?.data !== undefined && !HEX_DATA.test(c.data)) errs.push({ field: `${at}.data`, message: "must be 0x-prefixed hex with an even number of digits" });
+    const value = quantity(`${at}.value`, c?.value, errs);
+    return { to: c?.to, ...(value !== undefined && { value }), ...(c?.data !== undefined && { data: c.data }) };
+  });
+}
+
+/** Validates and converts a transaction to wire format, reporting every problem at once. */
+export function toWireTransaction(tx: TransactionInput): WireTransaction {
+  const errs: FieldError[] = [];
+  const chainId = chain(tx.chainId, errs);
   if (!isAddress(tx.from)) errs.push({ field: "from", message: "must be a 0x-prefixed 20-byte address" });
   if (tx.to !== undefined && tx.to !== "" && !isAddress(tx.to)) errs.push({ field: "to", message: "must be a 0x-prefixed 20-byte address" });
   if (tx.data !== undefined && !HEX_DATA.test(tx.data)) errs.push({ field: "data", message: "must be 0x-prefixed hex with an even number of digits" });
-  if ((tx.to === undefined || tx.to === "") && (tx.data === undefined || tx.data === "0x")) {
+  const isBatch = tx.calls !== undefined && !(Array.isArray(tx.calls) && tx.calls.length === 0);
+  const calls = isBatch ? batchCalls(tx, errs) : undefined;
+  if (!isBatch && (tx.to === undefined || tx.to === "") && (tx.data === undefined || tx.data === "0x")) {
     errs.push({ field: "to", message: "is required unless data contains contract creation bytecode" });
   }
 
   const wire: WireTransaction = { chainId, from: tx.from };
   if (tx.to) wire.to = tx.to;
   if (tx.data !== undefined) wire.data = tx.data;
+  if (calls) wire.calls = calls;
   const q = (k: "value" | "gas" | "gasPrice" | "maxFeePerGas" | "maxPriorityFeePerGas") => {
     const v = quantity(k, tx[k], errs);
     if (v !== undefined) wire[k] = v;
@@ -152,6 +182,28 @@ export function toAnalyzeBody(input: AnalyzeInput): Record<string, unknown> {
 export function toSimulateBody(input: SimulateInput): Record<string, unknown> {
   const { rpcUrl, ...tx } = input;
   return toAnalyzeBody({ ...tx, rpcUrl });
+}
+
+/** Builds the body of signature requests. */
+export function toSignatureBody(input: SignatureInput): Record<string, unknown> {
+  const errs: FieldError[] = [];
+  const body: Record<string, unknown> = { chainId: chain(input.chainId, errs), from: input.from, method: input.method };
+  if (!isAddress(input.from)) errs.push({ field: "from", message: "must be a 0x-prefixed 20-byte address" });
+  const typed = TYPED_DATA_METHODS.has(input.method);
+  if (!typed && input.method !== "personal_sign" && input.method !== "eth_sign") {
+    errs.push({ field: "method", message: "must be eth_signTypedData_v4, eth_signTypedData_v3, eth_signTypedData, personal_sign or eth_sign" });
+  } else if (typed) {
+    if (input.typedData == null || (typeof input.typedData !== "string" && typeof input.typedData !== "object")) errs.push({ field: "typedData", message: `is required for ${input.method}` });
+    else body.typedData = input.typedData;
+    if (input.message !== undefined) errs.push({ field: "message", message: `cannot be combined with ${input.method}` });
+  } else {
+    if (typeof input.message !== "string") errs.push({ field: "message", message: `is required for ${input.method}` });
+    else body.message = input.message;
+    if (input.typedData !== undefined) errs.push({ field: "typedData", message: `cannot be combined with ${input.method}` });
+  }
+  if (input.origin !== undefined) body.origin = input.origin;
+  if (errs.length) throw validationError(errs);
+  return body;
 }
 
 /** Builds the body of decode requests. */

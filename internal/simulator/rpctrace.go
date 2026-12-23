@@ -76,15 +76,22 @@ func (s *RPCTrace) Simulate(ctx context.Context, req interfaces.SimulationReques
 	}
 	res.Notes = append(res.Notes, feeNotes(tx, block)...)
 
-	if est, err := c.EstimateGas(ctx, tx); err == nil {
+	overrides := overridesFor(tx)
+	traceConfig := map[string]any{"tracer": "callTracer", "tracerConfig": map[string]any{"withLog": true}}
+	callParams := []any{evm.ArgsFor(tx), blockArg}
+	if overrides != nil {
+		res.Notes = append(res.Notes, batchNote)
+		traceConfig["stateOverrides"] = overrides
+		callParams = append(callParams, overrides)
+		// No gas estimate: not every provider can estimate with overrides.
+	} else if est, err := c.EstimateGas(ctx, tx); err == nil {
 		res.GasEstimate = &est
 	} else if !evm.IsExecutionError(err) {
 		return nil, err
 	}
 
-	args := evm.ArgsFor(tx)
 	var raw RawFrame
-	err = c.Call(ctx, &raw, "debug_traceCall", args, blockArg, map[string]any{"tracer": "callTracer", "tracerConfig": map[string]any{"withLog": true}})
+	err = c.Call(ctx, &raw, "debug_traceCall", evm.ArgsFor(tx), blockArg, traceConfig)
 	switch {
 	case err == nil:
 		trace := ConvertTrace(raw)
@@ -106,14 +113,16 @@ func (s *RPCTrace) Simulate(ctx context.Context, req interfaces.SimulationReques
 			}
 			break
 		}
-		ev := ParseLogs(trace.Logs)
+		logged, logs := splitNativeTransfers(trace.Logs)
+		ev := ParseLogs(logs)
 		res.Logs, res.ApprovalChanges = ev.Logs, ev.Approvals
-		res.AssetTransfers = append(trace.NativeTransfers, ev.Transfers...)
+		res.AssetTransfers = append(nativeTransfers(trace, logged), ev.Transfers...)
 	case evm.IsExecutionError(err):
 		// Provider has no debug_traceCall (method not found / not allowed):
 		// fall back to eth_call for success vs revert only.
 		res.IncompleteReasons = append(res.IncompleteReasons, "provider does not support debug_traceCall: no call trace, logs, or asset transfers")
-		if _, callErr := c.CallContract(ctx, tx, nil); callErr != nil {
+		var out hexutil.Bytes
+		if callErr := c.Call(ctx, &out, "eth_call", callParams...); callErr != nil {
 			var rpcErr *evm.RPCError
 			if !errors.As(callErr, &rpcErr) {
 				return nil, callErr

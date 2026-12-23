@@ -1,19 +1,21 @@
 import type { Metadata } from "next";
 import Link from "next/link";
 import { isTxShieldError, type AnalysisPage } from "@txshield/sdk";
-import { AnalysesTable } from "@/components/AnalysesTable";
-import { Card, Notice, PageHeader } from "@/components/ui";
-import { CATEGORY } from "@/lib/risk";
+import { AnalysesList } from "@/components/AnalysesList";
+import { Notice, PageHeader, Sheet, Wrap, linkClass } from "@/components/ui";
+import { visible } from "@/lib/format";
 import { txshield } from "@/lib/txshield";
 
 export const dynamic = "force-dynamic";
-export const metadata: Metadata = { title: "Analysis history" };
+export const metadata: Metadata = { title: "History" };
 
 const PAGE = 25;
 const FILTERS = [
   { label: "All", minScore: undefined },
-  { label: "Elevated and above (40+)", minScore: 40 },
-  { label: `${CATEGORY.high.label} and ${CATEGORY.critical.label.toLowerCase()} (60+)`, minScore: 60 },
+  { label: "Moderate and up", minScore: 20 },
+  { label: "Elevated and up", minScore: 40 },
+  { label: "High and critical", minScore: 60 },
+  { label: "Critical", minScore: 80 },
 ];
 
 export default async function HistoryPage({ searchParams }: { searchParams: Promise<Record<string, string | string[] | undefined>> }) {
@@ -23,47 +25,80 @@ export default async function HistoryPage({ searchParams }: { searchParams: Prom
 
   let page: AnalysisPage | null = null;
   let error: string | null = null;
+  let disabled = false;
   try {
     page = await txshield().listAnalyses({ limit: PAGE, offset, minScore });
   } catch (e) {
-    error = isTxShieldError(e) ? (e.code === "persistence_disabled" ? "History is disabled on this server (no persistence)." : e.message) : "Unexpected error";
+    disabled = isTxShieldError(e) && e.code === "persistence_disabled";
+    error = isTxShieldError(e) ? visible(e.message) : "Unexpected error";
   }
-  const href = (o: number, m = minScore) => `/analyses?offset=${o}${m !== undefined ? `&minScore=${m}` : ""}`;
+  const href = (o: number, m = minScore) => {
+    const q = new URLSearchParams();
+    if (o > 0) q.set("offset", String(o));
+    if (m !== undefined) q.set("minScore", String(m));
+    return `/analyses${q.size ? `?${q}` : ""}`;
+  };
 
   return (
-    <div className="space-y-4">
-      <PageHeader title="Analysis history" subtitle={page ? `${page.total.toLocaleString("en-US")} stored analyses${minScore !== undefined ? ` with score ${minScore}+` : ""}` : undefined} />
-      <nav aria-label="Filter by risk" className="flex flex-wrap gap-1.5 text-[13px]">
-        {FILTERS.map((f) => {
-          const active = f.minScore === minScore;
-          return (
-            <Link key={f.label} href={href(0, f.minScore)} aria-current={active ? "page" : undefined} className={`rounded-lg border px-3 py-1.5 ${active ? "border-accent bg-surface-2 text-ink" : "border-line text-ink-3 hover:text-ink"}`}>
-              {f.label}
-            </Link>
-          );
-        })}
-      </nav>
-      {error && <Notice tone={page ? "warning" : "neutral"} title={error} />}
+    <Wrap>
+      <PageHeader title="Every check," rest="newest first." lead="Transactions checked on this server. Signatures and requests from the browser extension are never kept." />
+      {error &&
+        (disabled ? (
+          <Notice title="History is disabled on this server">Past reports need a database. Set TXSHIELD_DATABASE_URL on the API to keep them.</Notice>
+        ) : (
+          <Notice tone="high" title="Could not load history">
+            {error}
+          </Notice>
+        ))}
       {page && (
-        <Card flush>
-          <AnalysesTable page={page} empty="No analyses match." label="Analysis history" />
-          <nav aria-label="Pagination" className="flex items-center gap-4 px-4 py-3 text-[13px]">
-            {offset > 0 && (
-              <Link className="text-accent-ink hover:underline" href={href(Math.max(0, offset - PAGE))}>
-                ← Newer
-              </Link>
-            )}
-            <span className="text-ink-3">
-              {page.total === 0 ? "0" : `${offset + 1}–${offset + page.items.length}`} of {page.total.toLocaleString("en-US")}
-            </span>
-            {offset + page.items.length < page.total && (
-              <Link className="text-accent-ink hover:underline" href={href(offset + PAGE)}>
-                Older →
-              </Link>
-            )}
+        <>
+          <nav aria-label="Filter by risk" className="-mx-4 mb-5 overflow-x-auto px-4 [scrollbar-width:none] sm:mx-0 sm:px-0">
+            <ul className="glass-thin inline-flex gap-1 whitespace-nowrap rounded-full p-1 text-[15px]">
+              {FILTERS.map((f) => {
+                const active = f.minScore === minScore;
+                return (
+                  <li key={f.label}>
+                    <Link
+                      href={f.minScore === undefined ? "/analyses" : `/analyses?minScore=${f.minScore}`}
+                      aria-current={active ? "true" : undefined}
+                      className={`flex h-10 items-center rounded-full px-4 font-semibold ${active ? "btn-primary" : "text-ink-3 hover:text-ink"}`}
+                    >
+                      {f.label}
+                    </Link>
+                  </li>
+                );
+              })}
+            </ul>
           </nav>
-        </Card>
+          <Sheet className="overflow-hidden">
+            <AnalysesList
+              page={page}
+              empty={offset > 0 ? "No more reports" : minScore === undefined ? "Nothing has been checked yet" : "No report scored that high"}
+              hint={offset === 0 && minScore === undefined ? "Reports appear here as transactions are checked." : undefined}
+            />
+          </Sheet>
+          {page.total > 0 && (
+            <nav aria-label="Pages" className="mt-4 flex items-center justify-between gap-4 text-[15px] text-ink-3">
+              <span>
+                {page.items.length ? `${(offset + 1).toLocaleString("en-US")}–${(offset + page.items.length).toLocaleString("en-US")} of ` : ""}
+                {page.total.toLocaleString("en-US")}
+              </span>
+              <span className="flex gap-6">
+                {offset > 0 && (
+                  <Link className={linkClass} href={href(Math.max(0, offset - PAGE))}>
+                    Newer
+                  </Link>
+                )}
+                {offset + page.items.length < page.total && page.items.length > 0 && (
+                  <Link className={linkClass} href={href(offset + PAGE)}>
+                    Older
+                  </Link>
+                )}
+              </span>
+            </nav>
+          )}
+        </>
       )}
-    </div>
+    </Wrap>
   );
 }

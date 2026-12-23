@@ -118,6 +118,7 @@ const (
 	CategoryDangerousPattern Category = "dangerous_pattern"
 	CategoryReputation       Category = "reputation"
 	CategorySimulation       Category = "simulation"
+	CategorySignature        Category = "signature"
 )
 
 // RuleMetadata describes a security rule. Every rule must provide all fields.

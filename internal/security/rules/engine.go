@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/pri-3x/txshield/internal/security/approvals"
+	"github.com/pri-3x/txshield/internal/security/signature"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
 )
@@ -179,4 +180,13 @@ func Default(cfg Config) []interfaces.Rule {
 		revertRule{},
 	)
 	return rs
+}
+
+// ForSignatures returns the rules that judge signing requests: the approval
+// and reputation rules that also apply to a signed message, and the
+// signature rules.
+func ForSignatures(cfg Config) []interfaces.Rule {
+	rs := approvals.Rules(cfg.Approvals)
+	rs = append(rs, blocklistedRule{}, suspiciousRule{}, unverifiedRule{})
+	return append(rs, signature.Rules()...)
 }

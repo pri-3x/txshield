@@ -99,6 +99,57 @@ describe("analyze", () => {
   });
 });
 
+describe("batches", () => {
+  it("sends calls instead of to, value and data", async () => {
+    const m = mockFetch({ body: report(0) });
+    await new TxShield({ baseUrl: "http://api.test", fetch: m.fetch }).analyze({ chainId: 1, from: FROM, calls: [{ to: TO, value: 1n }, { to: TO, data: APPROVE }] });
+    expect(JSON.parse(m.calls[0]!.init.body as string)).toEqual({ chainId: 1, from: FROM, calls: [{ to: TO, value: "1" }, { to: TO, data: APPROVE }] });
+  });
+
+  it("points at the call that is wrong", () => {
+    const fields = (calls: unknown, extra = {}) => {
+      try {
+        toWireTransaction({ chainId: 1, from: FROM, calls, ...extra } as never);
+      } catch (e) {
+        return (e as TxShieldError).fields.map((f) => f.field);
+      }
+      return [];
+    };
+    expect(fields([{ to: TO }, { to: "nope", data: "0x1", value: -1 }])).toEqual(["calls[1].to", "calls[1].data", "calls[1].value"]);
+    expect(fields([{ to: TO }], { to: TO })).toEqual(["calls"]);
+    expect(fields("x")).toEqual(["calls"]);
+    expect(fields(Array(101).fill({ to: TO }))).toEqual(["calls"]);
+    expect(fields([])).toEqual(["to"]);
+  });
+});
+
+describe("signatures", () => {
+  it("sends the request and adds convenience fields", async () => {
+    const m = mockFetch({ body: report(94, "critical") }, { body: report(0) });
+    const shield = new TxShield({ baseUrl: "http://api.test", fetch: m.fetch });
+    const typedData = { types: {}, primaryType: "Permit", domain: {}, message: {} };
+    const res = await shield.analyzeSignature({ chainId: 1, from: FROM, method: "eth_signTypedData_v4", typedData });
+    expect([res.riskScore, res.riskCategory]).toEqual([94, "critical"]);
+    expect(m.calls[0]!.url).toBe("http://api.test/api/v1/signatures/analyze");
+    expect(JSON.parse(m.calls[0]!.init.body as string)).toEqual({ chainId: 1, from: FROM, method: "eth_signTypedData_v4", typedData });
+
+    await shield.analyzeSignature({ chainId: 1, from: FROM, method: "personal_sign", message: "", origin: "https://a.example" });
+    expect(JSON.parse(m.calls[1]!.init.body as string)).toEqual({ chainId: 1, from: FROM, method: "personal_sign", message: "", origin: "https://a.example" });
+  });
+
+  it.each([
+    [{ method: "eth_signTypedData_v4" }, ["typedData"]],
+    [{ method: "eth_signTypedData_v4", typedData: {}, message: "x" }, ["message"]],
+    [{ method: "personal_sign" }, ["message"]],
+    [{ method: "personal_sign", message: "x", typedData: {} }, ["typedData"]],
+    [{ method: "eth_sendTransaction", from: "0x1", chainId: 0 }, ["chainId", "from", "method"]],
+  ])("rejects %j before sending", async (input, fields) => {
+    const err = await new TxShield({ baseUrl: "http://api.test", fetch: mockFetch().fetch }).analyzeSignature({ chainId: 1, from: FROM, ...input } as never).catch((e) => e);
+    expect(err.code).toBe("client_validation");
+    expect(err.fields.map((f: { field: string }) => f.field)).toEqual(fields);
+  });
+});
+
 describe("errors", () => {
   it("maps API error bodies", async () => {
     const m = mockFetch({

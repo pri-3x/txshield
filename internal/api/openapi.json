@@ -176,6 +176,12 @@
           "block": {
             "type": "string"
           },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallRequest"
+            },
+            "type": "array"
+          },
           "chainId": {
             "type": "integer"
           },
@@ -328,7 +334,10 @@
               "eip2612_permit",
               "dai_permit",
               "permit2_allowance",
-              "permit2_permit"
+              "permit2_permit",
+              "permit2_transfer",
+              "erc721_permit",
+              "operator_permit"
             ],
             "type": "string"
           },
@@ -437,7 +446,10 @@
               "eip2612_permit",
               "dai_permit",
               "permit2_allowance",
-              "permit2_permit"
+              "permit2_permit",
+              "permit2_transfer",
+              "erc721_permit",
+              "operator_permit"
             ],
             "type": "string"
           },
@@ -626,6 +638,25 @@
           "gas",
           "gasUsed",
           "type"
+        ],
+        "type": "object"
+      },
+      "CallRequest": {
+        "properties": {
+          "data": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          },
+          "value": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to"
         ],
         "type": "object"
       },
@@ -946,7 +977,8 @@
               "value_transfer",
               "dangerous_pattern",
               "reputation",
-              "simulation"
+              "simulation",
+              "signature"
             ],
             "type": "string"
           },
@@ -1075,6 +1107,12 @@
           "simulator": {
             "type": "string"
           },
+          "sourceVerification": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "version": {
             "type": "string"
           }
@@ -1087,6 +1125,7 @@
           "reputationSources",
           "rules",
           "simulator",
+          "sourceVerification",
           "version"
         ],
         "type": "object"
@@ -1375,10 +1414,287 @@
         ],
         "type": "object"
       },
+      "SignInDetails": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "chainId": {
+            "type": "string"
+          },
+          "domain": {
+            "type": "string"
+          },
+          "expirationTime": {
+            "type": "string"
+          },
+          "statement": {
+            "type": "string"
+          },
+          "uri": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "domain"
+        ],
+        "type": "object"
+      },
+      "SignatureDomain": {
+        "properties": {
+          "chainId": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          },
+          "name": {
+            "type": "string"
+          },
+          "salt": {
+            "type": "string"
+          },
+          "verifyingContract": {
+            "type": "string"
+          },
+          "version": {
+            "type": "string"
+          }
+        },
+        "type": "object"
+      },
+      "SignatureReport": {
+        "properties": {
+          "analyzedAt": {
+            "format": "date-time",
+            "type": "string"
+          },
+          "approvals": {
+            "items": {
+              "$ref": "#/components/schemas/ApprovalGrant"
+            },
+            "type": "array"
+          },
+          "disclaimer": {
+            "type": "string"
+          },
+          "enabledChecks": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "engineVersion": {
+            "type": "string"
+          },
+          "findings": {
+            "items": {
+              "$ref": "#/components/schemas/Finding"
+            },
+            "type": "array"
+          },
+          "id": {
+            "type": "string"
+          },
+          "incoming": {
+            "items": {
+              "$ref": "#/components/schemas/SignedAsset"
+            },
+            "type": "array"
+          },
+          "outgoing": {
+            "items": {
+              "$ref": "#/components/schemas/SignedAsset"
+            },
+            "type": "array"
+          },
+          "recommendations": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "requestId": {
+            "type": "string"
+          },
+          "risk": {
+            "$ref": "#/components/schemas/RiskAssessment"
+          },
+          "signature": {
+            "$ref": "#/components/schemas/SignatureSummary"
+          },
+          "transaction": {
+            "$ref": "#/components/schemas/RiskReport"
+          },
+          "verdict": {
+            "type": "string"
+          },
+          "warnings": {
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "analyzedAt",
+          "approvals",
+          "disclaimer",
+          "enabledChecks",
+          "engineVersion",
+          "findings",
+          "id",
+          "incoming",
+          "outgoing",
+          "recommendations",
+          "risk",
+          "signature",
+          "verdict"
+        ],
+        "type": "object"
+      },
+      "SignatureRequest": {
+        "properties": {
+          "chainId": {
+            "type": "integer"
+          },
+          "from": {
+            "type": "string"
+          },
+          "message": {
+            "type": "string"
+          },
+          "method": {
+            "enum": [
+              "eth_signTypedData_v4",
+              "eth_signTypedData_v3",
+              "eth_signTypedData",
+              "personal_sign",
+              "eth_sign"
+            ],
+            "type": "string"
+          },
+          "origin": {
+            "type": "string"
+          },
+          "typedData": {
+            "description": "arbitrary JSON"
+          }
+        },
+        "required": [
+          "chainId",
+          "from",
+          "method"
+        ],
+        "type": "object"
+      },
+      "SignatureSummary": {
+        "properties": {
+          "chainId": {
+            "type": "integer"
+          },
+          "chainName": {
+            "type": "string"
+          },
+          "description": {
+            "type": "string"
+          },
+          "domain": {
+            "$ref": "#/components/schemas/SignatureDomain"
+          },
+          "from": {
+            "type": "string"
+          },
+          "kind": {
+            "enum": [
+              "token_permission",
+              "token_transfer",
+              "marketplace_order",
+              "safe_transaction",
+              "sign_in",
+              "text",
+              "unknown_typed_data",
+              "opaque_data"
+            ],
+            "type": "string"
+          },
+          "message": {
+            "items": {
+              "$ref": "#/components/schemas/DecodedParam"
+            },
+            "type": "array"
+          },
+          "method": {
+            "enum": [
+              "eth_signTypedData_v4",
+              "eth_signTypedData_v3",
+              "eth_signTypedData",
+              "personal_sign",
+              "eth_sign"
+            ],
+            "type": "string"
+          },
+          "primaryType": {
+            "type": "string"
+          },
+          "signIn": {
+            "$ref": "#/components/schemas/SignInDetails"
+          },
+          "standard": {
+            "type": "string"
+          },
+          "text": {
+            "type": "string"
+          },
+          "typeString": {
+            "type": "string"
+          },
+          "validUntil": {
+            "type": "integer"
+          }
+        },
+        "required": [
+          "chainId",
+          "description",
+          "from",
+          "kind",
+          "method"
+        ],
+        "type": "object"
+      },
+      "SignedAsset": {
+        "properties": {
+          "amount": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          },
+          "asset": {
+            "$ref": "#/components/schemas/AssetRef"
+          },
+          "from": {
+            "type": "string"
+          },
+          "to": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "asset"
+        ],
+        "type": "object"
+      },
       "SimulateRequest": {
         "properties": {
           "block": {
             "type": "string"
+          },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallRequest"
+            },
+            "type": "array"
           },
           "chainId": {
             "type": "integer"
@@ -1558,6 +1874,12 @@
           "block": {
             "type": "string"
           },
+          "calls": {
+            "items": {
+              "$ref": "#/components/schemas/CallRequest"
+            },
+            "type": "array"
+          },
           "chainId": {
             "type": "integer"
           },
@@ -1604,6 +1926,9 @@
       },
       "TransactionSummary": {
         "properties": {
+          "batchSize": {
+            "type": "integer"
+          },
           "block": {
             "type": "string"
           },
@@ -2410,6 +2735,118 @@
         "summary": "This document",
         "tags": [
           "meta"
+        ]
+      }
+    },
+    "/api/v1/signatures/analyze": {
+      "post": {
+        "description": "Reads the message a site asks a wallet to sign (EIP-712 typed data, personal_sign, eth_sign) and reports what the signature would authorize: token permissions, signed transfers, marketplace orders, Safe transactions, or a sign-in. The signature itself is never needed. Reports are never stored.",
+        "operationId": "analyzeSignature",
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SignatureRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SignatureReport"
+                }
+              }
+            },
+            "description": "Signature report"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Invalid input (see `error.fields`)"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Missing or invalid API key (only when keys are configured)"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Body or message too large"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Unsupported (e.g. RPC endpoint serves a different chain)"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Rate limited (see `Retry-After`)"
+          },
+          "500": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Internal error"
+          },
+          "503": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Engine unavailable"
+          },
+          "504": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorBody"
+                }
+              }
+            },
+            "description": "Timed out"
+          }
+        },
+        "summary": "Analyze a signing request",
+        "tags": [
+          "analysis"
         ]
       }
     },

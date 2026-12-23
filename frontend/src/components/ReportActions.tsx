@@ -1,18 +1,18 @@
 "use client";
 
 import { useState } from "react";
-import type { RiskReport } from "@txshield/sdk";
-import { btnSecondary } from "./ui";
+import type { RiskReport, SignatureReport } from "@txshield/sdk";
+import { btnSecondarySmall as button } from "./ui";
 
-/** Copy-link (stored reports) and JSON download, both client-side. */
-export function ReportActions({ report, stored }: { report: RiskReport; stored: boolean }) {
+/** Copy link (stored reports) and JSON download, both client-side. */
+export function ReportActions({ report, stored }: { report: RiskReport | SignatureReport; stored: boolean }) {
   const [copied, setCopied] = useState(false);
   return (
     <div className="flex flex-wrap gap-2">
       {stored && (
         <button
           type="button"
-          className={btnSecondary}
+          className={button}
           onClick={async () => {
             try {
               await navigator.clipboard.writeText(`${window.location.origin}/analyses/${report.id}`);
@@ -28,7 +28,7 @@ export function ReportActions({ report, stored }: { report: RiskReport; stored: 
       )}
       <button
         type="button"
-        className={btnSecondary}
+        className={button}
         onClick={() => {
           const blob = new Blob([JSON.stringify(report, null, 2)], { type: "application/json" });
           const url = URL.createObjectURL(blob);

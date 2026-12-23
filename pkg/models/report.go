@@ -118,6 +118,10 @@ type TransactionSummary struct {
 	Method      string   `json:"method,omitempty"`
 	Description string   `json:"description"`
 	Block       string   `json:"block"`
+	// BatchSize is the number of calls when the wallet would send several as
+	// one request. To is then the sender itself, and Value the total of all
+	// calls.
+	BatchSize int `json:"batchSize,omitempty"`
 }
 
 // Disclaimer is attached to every report.

@@ -10,6 +10,8 @@ lists each finding's contribution to the score.
 
 Implementation: [`internal/security/scoring`](../internal/security/scoring/scoring.go).
 
+Transactions and signatures are scored the same way.
+
 ## 1. Categories
 
 | Score | Category | Meaning |
