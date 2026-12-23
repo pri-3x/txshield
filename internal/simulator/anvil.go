@@ -322,14 +322,15 @@ func (a *Anvil) run(ctx context.Context, w *anvilWorker, req interfaces.Simulati
 		return res, nil
 	}
 
-	ev := ParseLogs(rc.Logs)
+	logged, logs := splitNativeTransfers(rc.Logs)
+	ev := ParseLogs(logs)
 	res.Logs, res.ApprovalChanges = ev.Logs, ev.Approvals
-	res.AssetTransfers = append(trace.NativeTransfers, ev.Transfers...)
+	res.AssetTransfers = append(nativeTransfers(trace, logged), ev.Transfers...)
 	if ev.Truncated {
 		reasons = append(reasons, fmt.Sprintf("only the first %d logs were kept", MaxLogs))
 	}
-	if traceErr != nil && tx.Value != nil && tx.Value.Sign() > 0 && tx.To != nil {
-		// Without a trace, at least record the top-level value transfer.
+	if traceErr != nil && len(logged) == 0 && tx.Value != nil && tx.Value.Sign() > 0 && tx.To != nil {
+		// Without a trace or native logs, at least record the top-level value transfer.
 		res.AssetTransfers = append([]models.AssetTransfer{{Asset: models.AssetRef{Kind: models.AssetNative}, From: tx.From.Hex(), To: tx.To.Hex(), Amount: models.QuantityFromBig(tx.Value)}}, res.AssetTransfers...)
 	}
 

@@ -52,14 +52,6 @@ func (s *RPCSimulate) Capabilities() models.SimulatorCapabilities {
 	return models.SimulatorCapabilities{BalanceDiff: true}
 }
 
-// Pseudo-log emitters for native transfers under traceTransfers. Geth uses
-// 0xff..fe; the execution-apis spec and some clients use the ERC-7528
-// native-asset address.
-var nativeTransferEmitters = map[common.Address]bool{
-	common.HexToAddress("0xfffffffffffffffffffffffffffffffffffffffe"): true,
-	common.HexToAddress("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE"): true,
-}
-
 type simCallError struct {
 	Code    int           `json:"code"`
 	Message string        `json:"message"`
@@ -239,29 +231,6 @@ func clipText(s string) string {
 		return s[:maxRevertText] + "…"
 	}
 	return s
-}
-
-// splitNativeTransfers separates traceTransfers pseudo-logs (native value
-// moves) from contract logs.
-func splitNativeTransfers(logs []RawLog) ([]models.AssetTransfer, []RawLog) {
-	var native []models.AssetTransfer
-	rest := make([]RawLog, 0, len(logs))
-	for _, l := range logs {
-		if nativeTransferEmitters[l.Address] {
-			if len(l.Topics) == 3 && l.Topics[0] == topicTransfer && len(l.Data) == 32 {
-				amt := new(big.Int).SetBytes(l.Data)
-				if amt.Sign() > 0 {
-					native = append(native, models.AssetTransfer{
-						Asset: models.AssetRef{Kind: models.AssetNative},
-						From:  addrTopic(l.Topics[1]), To: addrTopic(l.Topics[2]), Amount: models.QuantityFromBig(amt),
-					})
-				}
-			}
-			continue
-		}
-		rest = append(rest, l)
-	}
-	return native, rest
 }
 
 // nativeChange derives the owner's native balance change from simulated

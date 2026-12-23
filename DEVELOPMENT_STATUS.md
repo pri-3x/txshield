@@ -16,14 +16,15 @@ Last updated: 2026-12-22. Engine phases 1-8 are complete, and so are product pha
 | SDK: `analyzeSignature`, `calls` | `sdk/typescript/src/` | 26 unit, 6 integration tests |
 | Dashboard: signature scanner and report, batches, links from the extension | `frontend/src/app/scan/`, `frontend/src/components/SignedMessage.tsx`, `src/lib/{handoff,checks,summary}.ts` | 84 unit tests; smoke; visual check at 360, 375 and 1280 px |
 | Fix (2026-12-23): a signed permission for a token contract that does not exist on the chain skipped the approval rules, so an unlimited permit to a blocklisted spender scored 8. It is now judged as if the contract exists (94), also inside a signed Safe transaction, and the report says the contract is missing | `internal/security/approvals/rules.go`, `internal/analyzer/{analyzer,signature}.go` | unit (fail without the fix); live |
+| Fix (2026-12-23): on chains that log native transfers (EIP-7708, Sepolia), the `anvil` and `rpc-trace` simulators reported an ETH send as an unknown token leaving the wallet (score 34, now 0), and `rpc-simulate` counted it twice on nodes that log it twice | `internal/simulator/events.go` | unit; integration on a local Amsterdam chain with all three simulators (all fail without the fix); live on Sepolia |
 | Privacy fix: the sender could be stored as the target of a transaction to oneself | `internal/storage/analyses.go` | integration |
 
-Test results (local, 2026-12-22, Go 1.26.2, Node 22, Anvil 1.8.5, Postgres 15, Redis):
+Test results (local, 2026-12-23, Go 1.26.2, Node 22, Anvil 1.8.5, Postgres 15, Redis):
 
 ```
 gofmt, go vet (default + integration tag)     clean
 go test -race -count=1 ./...                  19 packages ok
-integration (Postgres + Redis + Anvil)        23 passed, 0 skipped
+integration (Postgres + Redis + Anvil)        24 passed, 0 skipped
 OpenAPI, SDK types, scenario fixtures         no drift
 SDK                                           26 unit, 6 integration passed
 extension                                     62 unit, 19 end-to-end checks passed

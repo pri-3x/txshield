@@ -113,9 +113,10 @@ func (s *RPCTrace) Simulate(ctx context.Context, req interfaces.SimulationReques
 			}
 			break
 		}
-		ev := ParseLogs(trace.Logs)
+		logged, logs := splitNativeTransfers(trace.Logs)
+		ev := ParseLogs(logs)
 		res.Logs, res.ApprovalChanges = ev.Logs, ev.Approvals
-		res.AssetTransfers = append(trace.NativeTransfers, ev.Transfers...)
+		res.AssetTransfers = append(nativeTransfers(trace, logged), ev.Transfers...)
 	case evm.IsExecutionError(err):
 		// Provider has no debug_traceCall (method not found / not allowed):
 		// fall back to eth_call for success vs revert only.

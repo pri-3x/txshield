@@ -139,9 +139,8 @@ upgrade is still seen at once. Verification status and names are not fetched
   pre-execution rejections. Other JSON-RPC errors switch to `rpc-trace`;
   transport failures are infrastructure errors.
 - Native transfers come from `traceTransfers` pseudo-logs (Geth emits them from
-  `0xff…fe`; the spec and some clients use the ERC-7528 address
-  `0xEeee…EEeE`). They are converted to native asset transfers and removed from
-  the contract log list.
+  `0xff…fe`; the spec and some clients, such as Anvil, use the ERC-7528 address
+  `0xEeee…EEeE`). They are handled as described in the next section.
 - The sender's native balance change is derived from those transfers (fees
   are not charged); token balance changes are read before and after the
   transaction inside one simulated block. If the replay in that second round
@@ -150,6 +149,19 @@ upgrade is still seen at once. Verification status and names are not fetched
   (2026-11-19): simulation 180-520 ms, whole analysis 380-890 ms warm and on
   a new block, ~1.5 s for the first sight of a contract. Resolving the latest
   block (200-600 ms) is now the largest single cost.
+
+## Native transfer logs
+
+Chains with EIP-7708 (Sepolia since its Amsterdam upgrade) write a log for every
+native transfer. It has the shape of an ERC-20 `Transfer`, but comes from the
+system address `0xff…fe`, where no contract exists. In every backend:
+
+- logs from `0xff…fe` and `0xEeee…EEeE` are never reported as tokens, and are
+  removed from the contract log list;
+- the trace and these logs describe the same transfers, so one of them is used:
+  the trace, or the logs if there is no trace or it was cut short;
+- a node can log a transfer from both addresses (Anvil's `eth_simulateV1` does);
+  it is counted once.
 
 ## Test fixtures
 

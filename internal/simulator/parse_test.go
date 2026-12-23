@@ -159,3 +159,40 @@ func TestFeeNotes(t *testing.T) {
 		t.Fatal("no note expected")
 	}
 }
+
+// Chains with EIP-7708 log native transfers like a token's Transfer event.
+func TestNativeTransferLogsAreNotTokens(t *testing.T) {
+	system := common.HexToAddress("0xfffffffffffffffffffffffffffffffffffffffe")
+	logged, logs := splitNativeTransfers([]RawLog{
+		{Address: system, Topics: []common.Hash{topicTransfer, h(alice), h(bob)}, Data: w(5)},
+		{Address: tok, Topics: []common.Hash{topicTransfer, h(alice), h(bob)}, Data: w(1000)},
+		{Address: system, Topics: []common.Hash{topicTransfer, h(bob), h(tok)}, Data: w(5)},
+		{Address: system, Topics: []common.Hash{topicWithdrawal, h(bob)}, Data: w(5)}, // another system log: not a contract's either
+	})
+	if len(logged) != 2 || logged[0].Asset.Kind != models.AssetNative || logged[0].Asset.Address != "" || logged[0].From != alice.Hex() || logged[0].To != bob.Hex() || logged[0].Amount != "5" {
+		t.Fatalf("native transfers %+v", logged)
+	}
+	if ev := ParseLogs(logs); len(ev.Logs) != 1 || len(ev.Transfers) != 1 || ev.Transfers[0].Asset.Address != tok.Hex() {
+		t.Fatalf("contract logs %+v", ev)
+	}
+
+	// A node that logs every move from both addresses: counted once.
+	spec := common.HexToAddress("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
+	move := []common.Hash{topicTransfer, h(alice), h(bob)}
+	twice, none := splitNativeTransfers([]RawLog{{Address: spec, Topics: move, Data: w(5)}, {Address: system, Topics: move, Data: w(5)}})
+	if len(twice) != 1 || len(none) != 0 {
+		t.Fatalf("one move logged twice: %+v %+v", twice, none)
+	}
+
+	// The trace and the logs record the same moves: one of them is reported.
+	traced := ConvertedTrace{NativeTransfers: append([]models.AssetTransfer(nil), logged...)}
+	if got := nativeTransfers(traced, logged); len(got) != 2 {
+		t.Fatalf("counted twice: %+v", got)
+	}
+	if got := nativeTransfers(traced, nil); len(got) != 2 {
+		t.Fatalf("a chain without such logs: %+v", got)
+	}
+	if got := nativeTransfers(ConvertedTrace{}, logged); len(got) != 2 {
+		t.Fatalf("without a trace the logs are used: %+v", got)
+	}
+}

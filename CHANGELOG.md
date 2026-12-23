@@ -63,6 +63,10 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Fixed
 
+- Sending ETH on a chain that logs native transfers (EIP-7708, such as Sepolia)
+  was reported as an unknown token leaving the wallet by the `anvil` and
+  `rpc-trace` simulators, so a harmless send scored 34. With `rpc-simulate`,
+  nodes that log a transfer twice made the amount count double.
 - A signed permission for a token contract that does not exist on the chain
   skipped the approval rules, so an unlimited permit to a blocklisted spender
   scored 8. A signature can be used later, so it is now judged as if the
