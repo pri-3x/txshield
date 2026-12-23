@@ -61,6 +61,12 @@ jobs:
         options: >-
           --health-cmd "pg_isready -U txshield"
           --health-interval 5s --health-timeout 3s --health-retries 20
+      redis:
+        image: redis:7-alpine
+        ports: ["6379:6379"]
+        options: >-
+          --health-cmd "redis-cli ping"
+          --health-interval 5s --health-timeout 3s --health-retries 20
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
@@ -72,8 +78,9 @@ jobs:
       - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
         with:
           version: v1.8.5
-      - name: Integration tests (Postgres, Anvil simulation, Solidity fixtures)
+      - name: Integration tests (Postgres, Redis, Anvil simulation, Solidity fixtures)
         env:
+          TXSHIELD_TEST_REDIS_URL: redis://localhost:6379
           TXSHIELD_TEST_DATABASE_URL: postgres://txshield:txshield@localhost:5432/txshield?sslmode=disable
         run: go test -tags integration -count=1 -v ./tests/integration/...
 
@@ -172,12 +179,27 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version: "22"
+      - uses: actions/setup-go@b7ad1dad31e06c5925ef5d2fc7ad053ef454303e # v7.0.0
+        with:
+          go-version: "1.26.x"
+          check-latest: true
+      - uses: foundry-rs/foundry-toolchain@dba66c27052e63476d886f22216e119ba7e615bf # v1.9.2
+        with:
+          version: v1.8.5
       - run: npm ci
       - name: Syntax check
-        run: for f in src/*.js demo/*.js; do node --check "$f"; done
+        run: |
+          for f in src/*.js demo/*.js scripts/*.mjs; do node --check "$f"; done
+          bash -n demo/setup-chain.sh
       - name: Manifest is valid JSON
         run: node -e "JSON.parse(require('fs').readFileSync('manifest.json','utf8'))"
       - run: npm test
+      - name: End-to-end test (real browser, real API + anvil)
+        env:
+          # Part of GitHub's Ubuntu images. Regular Chrome does not load
+          # unpacked extensions from the command line any more.
+          TXSHIELD_E2E_BROWSER: /usr/bin/chromium
+        run: npm run test:e2e
       - run: npm run package
       - run: npm audit --audit-level=moderate
 

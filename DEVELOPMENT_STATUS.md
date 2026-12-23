@@ -1,6 +1,51 @@
 # Development Status
 
-Last updated: 2026-11-19. Engine phases 1-8 are complete (open items under *Not verified*). Product roadmap: **Phase 1 (private, fast API for the browser extension), done locally on Sepolia.**
+Last updated: 2026-12-22. Engine phases 1-8 are complete, and so are product phases 1 (private, fast API for the browser extension) and 2 (signatures, batches, outside data sources). Nothing has been published. Older sections below describe the state at their own date; what is still open is under *Open items*, directly after this section.
+
+## Product Phase 2: signatures, batches, outside data (2026-12-22)
+
+| Area | Files | Tested |
+|---|---|---|
+| Signature engine: EIP-712 parser and hasher; Permit (EIP-2612, DAI, NFT), Permit2, EIP-3009, Seaport, Safe transactions, sign-in messages, text, unreadable data; 9 rules `TXS-SIGN-001` to `-009` | `internal/security/signature/`, `internal/analyzer/signature.go`, `internal/api/handlers_signature.go` | unit; end to end through API, dashboard and extension |
+| Batches (EIP-5792): `calls` on analyze and simulate, run as one transaction by a state override on all three simulators | `internal/simulator/batch.go`, `contracts/fixtures/BatchExecutor.sol`, `pkg/models/transaction.go` | unit; integration (Anvil), including that the bytecode matches the Solidity source |
+| Decoder: smart-account batches, Safe `multiSend` and Safe owner, module and guard changes | `internal/decoder/` | unit |
+| Blocklist feeds over HTTPS, refreshed every 6 h | `internal/security/reputation/feed.go` | unit, against a local fake server only |
+| Source-code lookup (Sourcify, Etherscan), off by default | `internal/verify/` | unit, against local fake servers only |
+| Rate limits shared through Redis, with an in-process fallback; latest-block cache | `internal/cache/redis.go`, `internal/api/protect.go`, `internal/evm/latest.go` | unit; integration (real Redis) |
+| Extension: signatures, batches, permission requests, embedded frames, legacy `send`/`sendAsync`; refuses to let anything through unchecked in silence; "Full report" links | `extension/src/` | 62 unit tests; 19 end-to-end checks in a real browser with the real API and Anvil |
+| SDK: `analyzeSignature`, `calls` | `sdk/typescript/src/` | 26 unit, 6 integration tests |
+| Dashboard: signature scanner and report, batches, links from the extension | `frontend/src/app/scan/`, `frontend/src/components/SignedMessage.tsx`, `src/lib/{handoff,checks,summary}.ts` | 84 unit tests; smoke; visual check at 360, 375 and 1280 px |
+| Fix (2026-12-23): a signed permission for a token contract that does not exist on the chain skipped the approval rules, so an unlimited permit to a blocklisted spender scored 8. It is now judged as if the contract exists (94), also inside a signed Safe transaction, and the report says the contract is missing | `internal/security/approvals/rules.go`, `internal/analyzer/{analyzer,signature}.go` | unit (fail without the fix); live |
+| Privacy fix: the sender could be stored as the target of a transaction to oneself | `internal/storage/analyses.go` | integration |
+
+Test results (local, 2026-12-22, Go 1.26.2, Node 22, Anvil 1.8.5, Postgres 15, Redis):
+
+```
+gofmt, go vet (default + integration tag)     clean
+go test -race -count=1 ./...                  19 packages ok
+integration (Postgres + Redis + Anvil)        23 passed, 0 skipped
+OpenAPI, SDK types, scenario fixtures         no drift
+SDK                                           26 unit, 6 integration passed
+extension                                     62 unit, 19 end-to-end checks passed
+dashboard                                     84 unit passed; tsc and eslint clean
+dashboard smoke                               21 checks with Postgres history, 19 without
+color contrast (WCAG AA needs 4.5:1)          lowest 5.1:1, measured 2026-12-23
+```
+
+### Open items
+
+| Item | What it needs |
+|---|---|
+| Docker images have never been built locally, `docker compose up` never run | A running Docker daemon; CI builds the images |
+| CI steps added since the last push (Redis service, extension end-to-end test) have not run on GitHub | A push. The browser path in CI (`/usr/bin/chromium`) is taken from GitHub's image documentation |
+| Feeds and source lookup were never run against a real provider | Choosing a feed; both send requests to third parties |
+| `golangci-lint` not run on this change | Not installed locally; CI runs it |
+| Development-only audit warnings: `vite` before 7.3.8, `cross-spawn` before 7.1.1 (Windows only), `parse5` before 8.1.1. The SDK and extension CI jobs fail on them until updated | Updating three packages. Production dependencies are clean |
+| Not published: GitHub release, container images, npm, Chrome Web Store | Accounts and approval |
+
+Deliberately not done: a public 4-byte signature database (guesses would look
+like facts), decoding of DEX aggregator routes, address-poisoning detection,
+a separate Go SDK.
 
 ## Product Phase 1: private, fast API for the extension (local, Sepolia)
 
@@ -29,11 +74,9 @@ laptop in India, 2026-11-19), through install token + `/analyze`:
 Latency: 380-840 ms warm, 730-890 ms on a new block (was 2.6-2.8 s), ~1.5 s
 the first time a contract is seen. Install token on `/api/v1/analyses`: 403.
 
-Not done in Phase 1: real threat-intel feeds (only the example blocklist is
-loaded); typed-data signature checks (Phase 2); `golangci-lint` not run locally
-(not installed; CI runs it); the extension was not driven in a real browser
-against Sepolia (unit tests only). Next latency step: cache the latest block
-for about one second (resolving it is now 200-600 ms of every request).
+Left open in Phase 1 and done in Phase 2: feeds, signature checks, a browser
+test of the extension (on a local chain, not Sepolia), and the latest-block
+cache.
 
 ## Post-release: dashboard redesign (analyst console)
 
@@ -53,7 +96,21 @@ Test results (2026-11-07): Go race tests all packages ok; golangci-lint 0
 issues; integration 18 passed (Postgres + Anvil); dashboard 27 unit tests;
 smoke 21 checks passed with Postgres history.
 
-Limitation: the console is dark only (no light theme).
+
+### Dashboard redesign (2026-12-22)
+
+Replaces the analyst console above. Colour now means risk and nothing else, and
+"Low" has no colour, because the dashboard must not suggest a transaction is safe.
+
+| Area | Files | Tested |
+|---|---|---|
+| Restyled on 2026-12-23: dark glass panels over a teal and gold glow, serif headlines, floating bar, score ring, card stack of real reports on the overview. No light theme. Teal means "can be clicked" and never appears on a result | `frontend/src/app/globals.css`, `src/lib/risk.ts`, `ui.tsx`, `icons.tsx`, `ScoreRing.tsx`, `GlassStack.tsx` | contrast measured from rendered pixels; axe in Chrome on every page; no horizontal overflow at 360, 390, 768, 1024, 1280 and 1440 px |
+| Self-hosted Geist and Instrument Serif (both OFL) | `src/app/fonts/` | smoke (strict CSP) |
+| Report: one-sentence verdict, what leaves / comes back / can be taken later, findings, recommendations, collapsed technical details | `src/components/report.tsx`, `FindingsList.tsx`, `TechnicalDetails.tsx`, `src/lib/summary.ts` | unit tests + axe; smoke; visual check at 360, 390, 768, 1024 and 1280 px |
+| "What was checked": every rule, each flagged, nothing found, or did not run (with the reason) | `src/lib/checks.ts` | unit tests; one fails if the list and `docs/security-rules.md` differ |
+| Overview, scanner, history, address, 404 and error pages | `src/app/**`, `AnalysesList.tsx`, `RiskDistribution.tsx`, `BarChart.tsx` | smoke with and without Postgres; no horizontal overflow at 360 px |
+
+Test results: see Product Phase 2.
 
 ## Phase 8: Hardening & release (completed, with open items)
 
@@ -328,9 +385,9 @@ Binary smoke test (`txshield serve` with Postgres, API key, reputation list, COR
 ### Phase 5 limitations
 
 - **The API is open unless `TXSHIELD_API_KEYS` is set.** There are no per-key scopes or quotas; rate limits are per IP.
-- **Rate limiting is in-process.** Several replicas each apply their own limit (no shared Redis limiter yet).
+- ~~Rate limiting is in-process.~~ Shared through Redis since product phase 2.
 - **History by address relies on the ledger,** so addresses that appear only in undecoded calldata are recorded as `interacted`.
-- **No transaction-hash input yet.** Analyzing a mined transaction by hash (scanner requirement) is not implemented.
+- ~~No transaction-hash input yet.~~ Added in phase 7.
 - **Token approvals listing for an address** (Address Inspector "token approvals") covers only approvals seen in stored analyses or checked with `approval-check`; there is no chain-wide approval indexer.
 - **Docker image still not built locally** (no daemon); the CI `docker` job builds it.
 
@@ -401,7 +458,7 @@ Simulation overhead (local upstream, so no network latency): warm 25-29 ms, cold
 ### Phase 4 limitations
 
 - **Docker image is not built or verified.** No Docker daemon was available. The Foundry download and checksum were verified locally; the image build runs in CI's `docker` job.
-- The API server does not use the simulator yet (Phase 5). `TXSHIELD_SIMULATION_*` config is defined but not wired, and server shutdown does not yet stop Anvil workers.
+- ~~The API server does not use the simulator yet.~~ Done in phase 5.
 - WebSocket RPC endpoints are not supported.
 - Simulated block time uses Anvil's clock; fees are zeroed; contracts can detect simulation. All are documented and reported in result notes.
 - Balance diffs cover the sender only.
@@ -477,7 +534,7 @@ Scenario outcomes (score / category / rules fired):
 - No external reputation adapter ships (the interface exists). There is no default allowlist of well-known contracts, deliberately: a wrong built-in address would be worse than none.
 - No Slither integration yet (optional, needs verified source; planned with contract metadata).
 - Scoring weights are expert defaults, not fitted to labelled data.
-- Detection is not exhaustive. Known gaps include signature-only phishing (off-chain `eth_signTypedData` permits that never reach a transaction), address poisoning, and aggregator calldata not covered by the decoder.
+- Detection is not exhaustive. Known gaps include ~~signature-only phishing~~ (covered since product phase 2), address poisoning, and aggregator calldata not covered by the decoder.
 
 ## Phase 2: Transaction Decoder (completed)
 
@@ -548,22 +605,16 @@ Benchmarks are in `docs/decoder.md` (ERC-20 transfer ~1.1 µs; Universal Router 
 
 Phase 1 manual smoke test: `/health` returned 200 with Postgres and Redis ok; RPC keys were redacted from logs; SIGTERM shut down gracefully; a dead Postgres returned 503 on `/health` and 200 on `/livez`.
 
-## Not verified
+## Not verified, limitations and next steps
 
-- **Docker image build and `docker compose up`.** The Docker daemon was not running in the development environment.
-- **GitHub Actions (CI and release).** Not run yet (no remote repository; the folder is not a git repository).
-- **Simulation against a real network endpoint.** All simulation tests use a local Anvil chain by design.
-- **Linux performance.** Benchmarks were measured on macOS only.
+Kept in one place at the top: see *Open items* under Product Phase 2. Also:
 
-## Known limitations (overall)
-
-- Docker images and GitHub Actions have not run (no Docker daemon, no remote repository).
-- SDK not published to npm.
-- Local Go is 1.26.2. Build with 1.26.10+ (CI does); older patch releases have reachable stdlib CVEs.
-- Detection is heuristic and not exhaustive; see `docs/threat-model.md` §4 for accepted residual risks.
-
-## Next steps (need you)
-
-1. Merge the pull request into `main` once CI is green on GitHub.
-2. Start Docker and run `docker compose up --build` once, then tag `v0.1.0` to exercise the release workflow.
-3. For npm: create the `npm` environment with required reviewers, add `NPM_TOKEN`, set `PUBLISH_NPM=true`.
+- Most simulation tests use a local Anvil chain by design; the only real network
+  used so far is Sepolia (product phase 1).
+- Benchmarks were measured on macOS only.
+- Local Go is 1.26.2. Build with 1.26.10 or later (CI does); older patch releases
+  have reachable standard-library CVEs.
+- Detection is heuristic and not exhaustive; see `docs/threat-model.md` §4 for
+  the accepted residual risks.
+- To release: tag `v0.1.0` after CI is green. For npm, create the `npm`
+  environment with required reviewers, add `NPM_TOKEN`, set `PUBLISH_NPM=true`.
