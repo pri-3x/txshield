@@ -1,0 +1,62 @@
+{
+  "id": "f7fd9887-dfb5-4935-b226-b62398d43cb7",
+  "requestId": "f7126e759c3bad49f839c615",
+  "engineVersion": "dev",
+  "analyzedAt": "2026-12-22T18:00:12.72907Z",
+  "signature": {
+    "chainId": 31337,
+    "chainName": "Anvil (local)",
+    "from": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "method": "personal_sign",
+    "kind": "sign_in",
+    "standard": "eip4361",
+    "description": "Sign in to 127.0.0.1:5180",
+    "text": "127.0.0.1:5180 wants you to sign in with your Ethereum account:\n0x70997970C51812dc3A010C7d01b50e0d17dc79C8\n\nWelcome back.\n\nURI: http://127.0.0.1:5180\nVersion: 1\nChain ID: 31337\nNonce: 8f3k2l1m\nIssued At: 2026-12-22T10:00:00Z",
+    "signIn": {
+      "domain": "127.0.0.1:5180",
+      "address": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "statement": "Welcome back.",
+      "uri": "http://127.0.0.1:5180",
+      "chainId": "31337"
+    }
+  },
+  "risk": {
+    "score": 0,
+    "category": "low",
+    "confidence": "high",
+    "contributions": []
+  },
+  "verdict": "No significant risks detected by enabled checks.",
+  "findings": [],
+  "approvals": [],
+  "outgoing": [],
+  "incoming": [],
+  "recommendations": [
+    "Check that you started this request yourself, and that the address in your browser is the site you meant to visit."
+  ],
+  "enabledChecks": [
+    "TXS-APPROVAL-001",
+    "TXS-APPROVAL-002",
+    "TXS-APPROVAL-003",
+    "TXS-APPROVAL-004",
+    "TXS-APPROVAL-005",
+    "TXS-APPROVAL-006",
+    "TXS-APPROVAL-007",
+    "TXS-INTERACT-001",
+    "TXS-INTERACT-002",
+    "TXS-INTERACT-004",
+    "TXS-SIGN-001",
+    "TXS-SIGN-002",
+    "TXS-SIGN-003",
+    "TXS-SIGN-004",
+    "TXS-SIGN-005",
+    "TXS-SIGN-006",
+    "TXS-SIGN-007",
+    "TXS-SIGN-008",
+    "TXS-SIGN-009",
+    "reputation:local",
+    "reputation:list:example-blocklist",
+    "contract-facts"
+  ],
+  "disclaimer": "TxShield reports what its enabled checks could read in this message. A signature can be used later, by anyone who holds it, and what a contract does with it cannot be simulated in advance."
+}

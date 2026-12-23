@@ -1,0 +1,279 @@
+{
+  "id": "73a13f55-3659-4963-8aa0-40f6a37a9ccb",
+  "requestId": "9c26408bcff85a6e00d2adc8",
+  "engineVersion": "dev",
+  "analyzedAt": "2026-12-22T18:00:12.723922Z",
+  "signature": {
+    "chainId": 31337,
+    "chainName": "Anvil (local)",
+    "from": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "method": "eth_signTypedData_v4",
+    "kind": "token_permission",
+    "standard": "eip2612",
+    "description": "Let 0x000000000000000000000000000000000000dEaD use an unlimited amount of token 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0 of 0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+    "primaryType": "Permit",
+    "typeString": "Permit(address owner,address spender,uint256 value,uint256 nonce,uint256 deadline)",
+    "domain": {
+      "name": "Test USD",
+      "version": "1",
+      "chainId": "31337",
+      "verifyingContract": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0"
+    },
+    "message": [
+      {
+        "name": "owner",
+        "type": "address",
+        "value": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8"
+      },
+      {
+        "name": "spender",
+        "type": "address",
+        "value": "0x000000000000000000000000000000000000dEaD"
+      },
+      {
+        "name": "value",
+        "type": "uint256",
+        "value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"
+      },
+      {
+        "name": "nonce",
+        "type": "uint256",
+        "value": "0"
+      },
+      {
+        "name": "deadline",
+        "type": "uint256",
+        "value": "1999999999"
+      }
+    ],
+    "validUntil": 1999999999
+  },
+  "risk": {
+    "score": 94,
+    "category": "critical",
+    "confidence": "high",
+    "contributions": [
+      {
+        "fingerprint": "TXS-APPROVAL-005:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead",
+        "ruleId": "TXS-APPROVAL-005",
+        "points": 85,
+        "reason": "critical severity (85) x high confidence (1.00) x fact source (1.00)"
+      },
+      {
+        "fingerprint": "TXS-APPROVAL-004:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead",
+        "ruleId": "TXS-APPROVAL-004",
+        "points": 45,
+        "reason": "high severity (45) x high confidence (1.00) x fact source (1.00)"
+      },
+      {
+        "fingerprint": "TXS-APPROVAL-001:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead",
+        "ruleId": "TXS-APPROVAL-001",
+        "points": 22,
+        "reason": "medium severity (22) x high confidence (1.00) x fact source (1.00)"
+      },
+      {
+        "fingerprint": "TXS-SIGN-001:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead",
+        "ruleId": "TXS-SIGN-001",
+        "points": 8,
+        "reason": "low severity (8) x high confidence (1.00) x fact source (1.00)"
+      }
+    ]
+  },
+  "verdict": "Critical risk: 4 finding(s) require review before signing.",
+  "findings": [
+    {
+      "ruleId": "TXS-APPROVAL-005",
+      "title": "Approval to a flagged spender",
+      "description": "Spender 0x000000000000000000000000000000000000dEaD is blocked according to [list:example-blocklist].",
+      "category": "approval",
+      "severity": "critical",
+      "confidence": "high",
+      "source": "fact",
+      "evidence": [
+        {
+          "type": "calldata_approval",
+          "detail": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8 grants 0x000000000000000000000000000000000000dEaD permission over token 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+          "source": "fact",
+          "data": {
+            "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+            "expiration": "1999999999",
+            "kind": "eip2612_permit",
+            "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "spender": "0x000000000000000000000000000000000000dEaD",
+            "token": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+            "via": "signature"
+          }
+        },
+        {
+          "type": "reputation_record",
+          "detail": "list:example-blocklist: blocked (EXAMPLE ENTRY ONLY - replace with your own vetted addresses)",
+          "source": "fact",
+          "data": {
+            "confidence": "high",
+            "source": "list:example-blocklist",
+            "sourceKind": "list",
+            "status": "blocked"
+          }
+        }
+      ],
+      "subjects": [
+        "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+        "0x000000000000000000000000000000000000dEaD"
+      ],
+      "mitigation": "Do not sign. If you already granted this approval, revoke it immediately.",
+      "falsePositiveNotes": "Reputation data can be wrong or stale. The report names the source of each record; operator allowlists override external opinions.",
+      "fingerprint": "TXS-APPROVAL-005:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead"
+    },
+    {
+      "ruleId": "TXS-APPROVAL-004",
+      "title": "Approval to an externally owned account",
+      "description": "Spender 0x000000000000000000000000000000000000dEaD has no contract code at block 10. Real applications collect signed permissions for a contract, not for a personal account.",
+      "category": "approval",
+      "severity": "high",
+      "confidence": "high",
+      "source": "fact",
+      "evidence": [
+        {
+          "type": "calldata_approval",
+          "detail": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8 grants 0x000000000000000000000000000000000000dEaD permission over token 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+          "source": "fact",
+          "data": {
+            "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+            "expiration": "1999999999",
+            "kind": "eip2612_permit",
+            "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "spender": "0x000000000000000000000000000000000000dEaD",
+            "token": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+            "via": "signature"
+          }
+        },
+        {
+          "type": "chain_state",
+          "detail": "eth_getCode returned empty code",
+          "source": "fact",
+          "data": {
+            "address": "0x000000000000000000000000000000000000dEaD"
+          }
+        }
+      ],
+      "subjects": [
+        "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+        "0x000000000000000000000000000000000000dEaD"
+      ],
+      "mitigation": "Confirm you intend to let this specific account spend your tokens. If a website asked for this approval, treat it as phishing.",
+      "falsePositiveNotes": "Approving your own second wallet, or a counterfactual smart account that is not deployed yet, also matches. Requires on-chain code lookups; silent when chain access is unavailable.",
+      "fingerprint": "TXS-APPROVAL-004:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead"
+    },
+    {
+      "ruleId": "TXS-APPROVAL-001",
+      "title": "Unlimited token allowance",
+      "description": "Unlimited allowance on token 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0 to spender 0x000000000000000000000000000000000000dEaD (eip2612_permit).",
+      "category": "approval",
+      "severity": "medium",
+      "confidence": "high",
+      "source": "fact",
+      "evidence": [
+        {
+          "type": "calldata_approval",
+          "detail": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8 grants 0x000000000000000000000000000000000000dEaD permission over token 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+          "source": "fact",
+          "data": {
+            "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+            "expiration": "1999999999",
+            "kind": "eip2612_permit",
+            "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+            "spender": "0x000000000000000000000000000000000000dEaD",
+            "token": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+            "via": "signature"
+          }
+        }
+      ],
+      "subjects": [
+        "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+        "0x000000000000000000000000000000000000dEaD"
+      ],
+      "mitigation": "Approve only the amount needed for this transaction, and revoke unused allowances afterwards.",
+      "falsePositiveNotes": "Unlimited approvals to well-known routers and protocols are common and often intended to save gas. This finding is about exposure if the spender is or becomes malicious, not proof of malice.",
+      "fingerprint": "TXS-APPROVAL-001:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead"
+    },
+    {
+      "ruleId": "TXS-SIGN-001",
+      "title": "Signature grants a token permission",
+      "description": "Whoever holds this signature can let 0x000000000000000000000000000000000000dEaD use an unlimited amount of token 0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0.",
+      "category": "signature",
+      "severity": "low",
+      "confidence": "high",
+      "source": "fact",
+      "evidence": [
+        {
+          "type": "signed_message",
+          "detail": "permission named in the message",
+          "source": "fact",
+          "data": {
+            "kind": "eip2612_permit",
+            "spender": "0x000000000000000000000000000000000000dEaD",
+            "token": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0"
+          }
+        }
+      ],
+      "subjects": [
+        "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+        "0x000000000000000000000000000000000000dEaD"
+      ],
+      "mitigation": "Sign only if you started a swap, deposit, or listing that needs this token, and the spender is the contract you expect.",
+      "falsePositiveNotes": "Exchanges and lending apps use permits to save a transaction. How risky the permission is depends on the spender and amount, which the approval rules judge.",
+      "fingerprint": "TXS-SIGN-001:0x9fe46736679d2d9a65f0992f2272de9f3c7fa6e0|0x000000000000000000000000000000000000dead"
+    }
+  ],
+  "approvals": [
+    {
+      "kind": "eip2612_permit",
+      "contract": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "token": "0x9fE46736679d2D9a65F0992F2272dE9f3c7fa6e0",
+      "owner": "0x70997970C51812dc3A010C7d01b50e0d17dc79C8",
+      "spender": "0x000000000000000000000000000000000000dEaD",
+      "ownerIsSender": true,
+      "amount": "115792089237316195423570985008687907853269984665640564039457584007913129639935",
+      "unlimited": true,
+      "revocation": false,
+      "expiration": 1999999999,
+      "signed": true,
+      "via": "signature"
+    }
+  ],
+  "outgoing": [],
+  "incoming": [],
+  "recommendations": [
+    "Do not sign. If you already granted this approval, revoke it immediately.",
+    "Confirm you intend to let this specific account spend your tokens. If a website asked for this approval, treat it as phishing.",
+    "Approve only the amount needed for this transaction, and revoke unused allowances afterwards.",
+    "Sign only if you started a swap, deposit, or listing that needs this token, and the spender is the contract you expect.",
+    "A signature cannot be taken back by closing the page. If you already signed this and did not mean to, move the tokens or cancel it on-chain right away.",
+    "Check that you started this request yourself, and that the address in your browser is the site you meant to visit."
+  ],
+  "enabledChecks": [
+    "TXS-APPROVAL-001",
+    "TXS-APPROVAL-002",
+    "TXS-APPROVAL-003",
+    "TXS-APPROVAL-004",
+    "TXS-APPROVAL-005",
+    "TXS-APPROVAL-006",
+    "TXS-APPROVAL-007",
+    "TXS-INTERACT-001",
+    "TXS-INTERACT-002",
+    "TXS-INTERACT-004",
+    "TXS-SIGN-001",
+    "TXS-SIGN-002",
+    "TXS-SIGN-003",
+    "TXS-SIGN-004",
+    "TXS-SIGN-005",
+    "TXS-SIGN-006",
+    "TXS-SIGN-007",
+    "TXS-SIGN-008",
+    "TXS-SIGN-009",
+    "reputation:local",
+    "reputation:list:example-blocklist",
+    "contract-facts"
+  ],
+  "disclaimer": "TxShield reports what its enabled checks could read in this message. A signature can be used later, by anyone who holds it, and what a contract does with it cannot be simulated in advance."
+}

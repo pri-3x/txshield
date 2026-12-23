@@ -1,19 +1,31 @@
 # TxShield browser extension
 
-Checks every transaction a website asks your wallet to send, **before your
-wallet opens**. It sends the transaction to a TxShield API, which simulates
-it on a private fork, and shows a plain-language warning when something is
-wrong, for example:
+Checks what a website asks your wallet to send or sign, **before your wallet
+opens**: transactions, batches of calls, and messages. It sends the request to
+a TxShield API, which simulates transactions on a private fork and reads
+messages for what they allow, and shows a plain-language warning when
+something is wrong, for example:
 
 > Don't sign this. It sends 0.01 ETH, 1,000 TUSD* and NFT #1 out of your
 > wallet, and you receive nothing.
 
 **Reject** is the default. For high and critical risk, **Continue to wallet**
-stays disabled until you tick "I understand the risk". Low-risk transactions
-show a short notice and the wallet opens as usual.
+stays disabled until you tick "I understand the risk". Low-risk requests show
+a short notice and the wallet opens as usual.
 
-Status: prototype (v0.1.0). Chrome, Edge, and Brave (Manifest V3).
-Not yet published to any extension store.
+| The site asks for | What is checked |
+|---|---|
+| `eth_sendTransaction`, `eth_signTransaction` | The whole transaction, simulated. An EIP-7702 authorization list (which hands the account to a contract) cannot be checked and always warns. |
+| `wallet_sendCalls` (EIP-5792) | The whole batch, simulated in order as one transaction |
+| `eth_signTypedData`, `_v3`, `_v4` | What the signature allows: Permit, Permit2, marketplace orders, Safe multisig transactions |
+| `personal_sign`, `eth_sign` | Sign-in messages (compared with the site that asks), readable text, unreadable data |
+| `wallet_grantPermissions`, `wallet_requestExecutionPermissions` | Not analyzed. The warning lists what is asked for and says it could not be checked. |
+
+If a check fails (no server, timeout, unknown format), the warning says so and
+**Reject** stays the default. Nothing is let through silently.
+
+Status: prototype (v0.1.0). Chrome, Edge, and Brave, version 119 or later
+(Manifest V3). Not yet published to any extension store.
 
 ## Install (developer mode)
 
@@ -30,52 +42,73 @@ Not yet published to any extension store.
 
 ## Try it
 
-`demo/index.html` is a fake airdrop dApp with three buttons: a drainer
-"claim", a plain ETH send, and an unlimited approval to a blocklisted
-address. It talks to a local Anvil chain (chain 31337) with the demo
-contracts deployed (see the repository's manual test notes); without a
-wallet extension it uses a built-in mock wallet.
+`demo/index.html` is a fake airdrop dApp. Its buttons ask for a drainer
+"claim", a plain ETH send, an unlimited approval to a blocklisted address, a
+Permit signature, a batch that hides an approval, and a sign-in message for
+this site and for a different one. Without a wallet extension it uses a
+built-in mock wallet.
+
+It needs a local Anvil chain with the demo contracts. Start a fresh one:
+
+```bash
+anvil
+```
+
+Deploy the contracts to it (an optional argument is the chain's URL):
+
+```bash
+extension/demo/setup-chain.sh
+```
+
+Serve the page:
 
 ```bash
 python3 -m http.server 5180 --bind 127.0.0.1 --directory extension
 ```
 
-Then open http://127.0.0.1:5180/demo/index.html with the extension loaded.
+Then open http://127.0.0.1:5180/demo/index.html with the extension loaded. For
+a chain on another port, add `?rpc=http://127.0.0.1:<port>`.
 
 `demo/harness.html` runs the extension's own scripts inside the page (no
-extension install needed) and calls the API directly, which is how the
-automated browser checks run. The API must allow the page's origin:
+extension install needed) and calls the API directly, which is quick for
+working on the warning's design. The API must allow the page's origin:
 `TXSHIELD_CORS_ORIGINS=http://127.0.0.1:5180`.
 
 ## How it works
 
 | File | Runs in | Role |
 |---|---|---|
-| `src/inpage.js` | the page's JavaScript world, before any page script | Wraps EIP-1193 providers (`window.ethereum`, and EIP-6963 announced providers) so `eth_sendTransaction` waits for TxShield. A rejection reaches the dApp as error `4001`, the standard "user rejected" code. |
-| `src/content.js` | isolated extension world | Bridges the page and the extension, and draws the warning in a closed shadow root. All text is set with `textContent`. |
-| `src/background.js` | extension service worker | Holds the settings and calls `POST /api/v1/analyze`. Pages never see the API URL or key. |
-| `src/lib.js` | everywhere | Pure logic: request building, the warn/allow decision, and the plain-language view of a report. Unit-tested. |
+| `src/inpage.js` | the page's JavaScript world, before any page script | Wraps EIP-1193 providers (`window.ethereum`, EIP-6963 announced providers, and the older `send` / `sendAsync`) so the requests above wait for TxShield. The wallet gets a copy taken before the check, so a page cannot change the request afterwards. A rejection reaches the dApp as error `4001`, the standard "user rejected" code. |
+| `src/content.js` | isolated extension world | Bridges the page and the extension, and draws the warning in a closed shadow root. Runs in embedded frames too; their warnings are drawn on the top page and name the frame that asked. All text is set with `textContent`. |
+| `src/background.js` | extension service worker | Holds the settings and calls `POST /api/v1/analyze` or `/api/v1/signatures/analyze`. Pages never see the API URL or key. |
+| `src/lib.js` | everywhere | Pure logic: request building, the warn/allow decision, and the plain-language view of a report. |
 
 ## Privacy
 
-Every transaction a site asks you to send (sender, recipient, value,
-calldata) goes to the API URL you configure, and nowhere else. Requests are
-sent with `persist: false`, and a server with install tokens enabled never
-stores them regardless. Run your own
+Every request listed above (addresses, value, calldata, or the message text)
+goes to the API URL you configure, and nowhere else. The address of the site
+that asks is sent only with sign-in messages, where it is compared with the
+site named in the message. Transactions are sent with `persist: false`, a
+server with install tokens enabled never stores them regardless, and message
+checks are never stored by any server. "Full report" puts the request behind
+the `#` of the dashboard link; browsers do not send that part over the
+network, and the dashboard removes it from the address bar. Run your own
 server, or use one you trust. The API key is stored on this device only
 (`chrome.storage.local`). The extension never sees or handles private keys
 and cannot sign or send anything itself.
 
 ## Limits
 
-- **Best effort.** Only transactions requested through the normal wallet API
-  are checked. A site built to evade the extension (for example by capturing
+- **Best effort.** Only requests made through the normal wallet API are
+  checked. A site built to evade the extension (for example by capturing
   the wallet before the extension loads, or by answering its messages
   itself) can bypass it. Wallet-level integration, such as a MetaMask Snap,
   is the robust option.
-- **Signatures are not checked yet.** Typed-data signatures
-  (`eth_signTypedData_v4`), such as Permit and Permit2 approvals, are a
-  common phishing route and pass through unchecked in this version.
+- **Not every message can be explained.** Message formats TxShield does not
+  know are reported as unknown, with their fields, not guessed at.
+- **Wallet Connect and other wallets outside the page** (a phone wallet
+  paired by QR code) do not go through the browser's wallet API, so their
+  requests are not seen.
 - **Detection is not exhaustive.** A low score means no significant risks
   were detected by the enabled checks, not that a transaction is safe.
 - **Token names are unverified.** Symbols and decimals come from the token
@@ -86,6 +119,12 @@ and cannot sign or send anything itself.
 ```bash
 cd extension
 npm install
-npm test          # unit tests (lib.js) against real API responses
+npm test          # unit tests against real API responses
+npm run test:e2e  # the real extension in a real browser, against its own API and chain
 npm run package   # dist/txshield-extension-<version>.zip
 ```
+
+`test:e2e` needs Go (or `TXSHIELD_BIN`), Foundry, and **Chromium** or
+**Chrome for Testing**; regular Chrome no longer loads unpacked extensions from
+the command line. It looks in Playwright's browser folder, or set
+`TXSHIELD_E2E_BROWSER` to the executable. `HEADED=1` shows the window.

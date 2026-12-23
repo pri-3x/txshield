@@ -25,11 +25,17 @@ const installTokens = {
 };
 
 chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-  // Only our own content scripts (which run in tabs) may ask for analyses.
-  if (!msg || msg.type !== "txshield:analyze" || sender.id !== chrome.runtime.id || !sender.tab) return false;
+  // Only our own content scripts (which run in tabs) may ask.
+  if (!msg || sender.id !== chrome.runtime.id || !sender.tab) return false;
+  if (msg.type === "txshield:present") {
+    // A request came from an embedded frame: draw it in the page's top frame.
+    chrome.tabs.sendMessage(sender.tab.id, { type: "txshield:draw", view: msg.view }, { frameId: 0 }).then(sendResponse, () => sendResponse({ ok: false }));
+    return true;
+  }
+  if (msg.type !== "txshield:analyze") return false;
   (async () => {
     const settings = await loadSettings();
-    const res = await lib.analyze(settings, msg.request, undefined, installTokens);
+    const res = await lib.analyze(settings, msg.request, undefined, installTokens, msg.kind);
     // Settings the content script needs; never the API key.
     sendResponse({ ...res, settings: { threshold: settings.threshold, dashboardUrl: settings.dashboardUrl } });
   })();

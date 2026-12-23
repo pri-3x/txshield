@@ -8,6 +8,11 @@ const lib = require("../src/lib.js");
 const drainer = JSON.parse(readFileSync(new URL("./fixtures/drainer-report.json", import.meta.url)));
 const send = JSON.parse(readFileSync(new URL("./fixtures/send-report.json", import.meta.url)));
 const approve = JSON.parse(readFileSync(new URL("./fixtures/approve-report.json", import.meta.url)));
+const batch = JSON.parse(readFileSync(new URL("./fixtures/batch-report.json", import.meta.url)));
+// ... and real /api/v1/signatures/analyze responses.
+const permit = JSON.parse(readFileSync(new URL("./fixtures/permit-report.json", import.meta.url)));
+const signIn = JSON.parse(readFileSync(new URL("./fixtures/sign-in-report.json", import.meta.url)));
+const wrongSite = JSON.parse(readFileSync(new URL("./fixtures/wrong-site-report.json", import.meta.url)));
 
 const FROM = "0x70997970C51812dc3A010C7d01b50e0d17dc79C8";
 
@@ -56,7 +61,8 @@ describe("decide", () => {
 
 describe("viewModel", () => {
   it("explains a drainer in plain language", () => {
-    const vm = lib.viewModel(drainer, { dashboardUrl: "http://localhost:3000/" });
+    const request = { chainId: 31337, from: FROM, to: drainer.transaction.to, data: "0x4e71d92d" };
+    const vm = lib.viewModel(drainer, { dashboardUrl: "http://localhost:3000/" }, request);
     expect(vm.category).toBe("critical");
     expect(vm.headline).toBe("Don't sign this. It sends 0.01 ETH, 1,000 TUSD* and NFT #1 out of your wallet, and you receive nothing.");
     expect(vm.sends.map((s) => s.label)).toEqual(["0.01 ETH", "1,000 TUSD", "NFT #1"]);
@@ -66,7 +72,10 @@ describe("viewModel", () => {
     expect(vm.reasons).toHaveLength(3);
     expect(vm.reasons[0]).toEqual({ severity: "high", title: "Unexpected asset leaves the wallet", count: 2 }); // one line per reason
     expect(new Set(vm.reasons.map((r) => r.title)).size).toBe(3);
-    expect(vm.reportUrl).toBe(`http://localhost:3000/analyses/${drainer.id}`);
+    // Nothing is stored on the server, so the link carries the request itself.
+    const [page, data] = vm.reportUrl.split("#tx=");
+    expect(page).toBe("http://localhost:3000/scan");
+    expect(JSON.parse(Buffer.from(data, "base64url").toString("utf8"))).toEqual(request);
     expect(vm.anyUnverified).toBe(true);
   });
 
@@ -79,8 +88,9 @@ describe("viewModel", () => {
   });
 
   it("never calls a transaction safe", () => {
-    for (const r of [drainer, send, approve]) {
-      const text = JSON.stringify(lib.viewModel(r, {})).replace("not a guarantee of safety", "");
+    for (const r of [drainer, send, approve, batch, permit, signIn, wrongSite]) {
+      const vm = (r.signature ? lib.signatureViewModel : lib.viewModel)(r, {});
+      const text = (JSON.stringify(vm) + lib.notice(r)).replace("not a guarantee of safety", "");
       expect(text).not.toMatch(/\bsafe\b/i);
     }
     expect(lib.viewModel(send, {}).headline).toBe("No significant risks detected by enabled checks.");
@@ -215,5 +225,143 @@ describe("targetLabel", () => {
   it("describes contract creation", () => {
     expect(lib.targetLabel({ transaction: { kind: "contract_creation" }, findings: [] })).toBe("creates a contract");
     expect(lib.targetLabel({ transaction: { kind: "contract_call" }, findings: [] })).toBe("creates a contract");
+  });
+});
+
+describe("toCheck", () => {
+  const TO = drainer.transaction.to;
+  const ORIGIN = "https://shop.example";
+  const typed = { primaryType: "Permit", types: {}, domain: {}, message: {} };
+  const check = (method, params, extra) => lib.toCheck({ method, params, chainId: "0x1", account: FROM, ...extra }, ORIGIN);
+
+  it("fills in the wallet's account and chain for a transaction", () => {
+    expect(check("eth_sendTransaction", [{ to: TO, value: "0x1" }])).toEqual({ ok: true, kind: "transaction", request: { chainId: 1, from: FROM, to: TO, value: "0x1", simulate: true, persist: false } });
+    expect(check("eth_signTransaction", [{ from: TO, to: TO, chainId: "0xa" }]).request).toMatchObject({ chainId: 10, from: TO });
+  });
+
+  it("reads typed data as text or as an object", () => {
+    expect(check("eth_signTypedData_v4", [FROM, JSON.stringify(typed)]).request).toEqual({ chainId: 1, from: FROM, method: "eth_signTypedData_v4", typedData: JSON.stringify(typed) });
+    expect(check("eth_signTypedData_v3", [FROM, typed]).request.typedData).toEqual(typed);
+  });
+
+  it("finds the message whichever way round the parameters are", () => {
+    for (const params of [["hello", FROM], [FROM, "hello"]]) {
+      expect(check("personal_sign", params).request).toEqual({ chainId: 1, from: FROM, method: "personal_sign", message: "hello" });
+      expect(check("eth_sign", params).request).toEqual({ chainId: 1, from: FROM, method: "eth_sign", message: "hello" });
+    }
+    const legacy = [{ type: "string", name: "a", value: "b" }];
+    expect(check("eth_signTypedData", [legacy, FROM]).request).toEqual({ chainId: 1, from: FROM, method: "eth_signTypedData", typedData: legacy });
+    expect(check("eth_signTypedData_v1", [legacy, FROM]).request.method).toBe("eth_signTypedData");
+  });
+
+  it("names the site only for sign-in messages", () => {
+    const text = "shop.example wants you to sign in with your Ethereum account:\n" + FROM;
+    expect(check("personal_sign", [text, FROM]).request.origin).toBe(ORIGIN);
+    expect(check("personal_sign", ["0x" + Buffer.from(text).toString("hex"), FROM]).request.origin).toBe(ORIGIN);
+    expect(check("personal_sign", ["I agree to the terms", FROM]).request).not.toHaveProperty("origin");
+    expect(check("eth_signTypedData_v4", [FROM, typed]).request).not.toHaveProperty("origin");
+  });
+
+  it("turns a wallet batch into one analyze request", () => {
+    const calls = [{ to: TO, value: "0x1" }, { to: FROM, data: "0x1234", capabilities: {} }];
+    expect(check("wallet_sendCalls", [{ version: "2.0.0", chainId: "0xa", calls }])).toEqual({
+      ok: true,
+      kind: "transaction",
+      request: { chainId: 10, from: FROM, simulate: true, persist: false, calls: [{ to: TO, value: "0x1" }, { to: FROM, data: "0x1234" }] },
+    });
+  });
+
+  it.each([
+    ["wallet_sendCalls", [{ calls: [] }], "transaction", /no calls/],
+    ["wallet_sendCalls", [{ calls: [{ to: FROM }, { data: "0x6080" }] }], "transaction", /call 2 creates a contract/],
+    ["wallet_sendCalls", [{ calls: [{ to: "nope" }] }], "transaction", /call 1: invalid recipient/],
+    ["eth_sendTransaction", [{ to: FROM, authorizationList: [{}] }], "transaction", /EIP-7702/],
+    ["eth_sendTransaction", undefined, "transaction", /missing transaction/],
+    ["eth_signTypedData_v4", undefined, "signature", /missing parameters/],
+    ["eth_signTypedData_v4", [FROM], "signature", /message to sign is missing/],
+    ["personal_sign", [7, FROM], "signature", /not text/],
+    ["wallet_grantPermissions", [{}], "permission", /standing permission/],
+  ])("says when %s %j cannot be checked", (method, params, kind, error) => {
+    const r = check(method, params);
+    expect(r).toMatchObject({ ok: false, kind });
+    expect(r.error).toMatch(error);
+  });
+});
+
+describe("signatureViewModel", () => {
+  const settings = { dashboardUrl: "http://localhost:3000" };
+
+  it("says what a permit gives away", () => {
+    const vm = lib.signatureViewModel(permit, settings, { chainId: 31337 });
+    expect(vm.category).toBe("critical");
+    expect(vm.headline).toBe("Don't sign this. It lets 0x0000…dEaD take an unlimited amount of your tokens at 0x9fE4…a6e0, without another confirmation.");
+    expect(vm.permissions).toHaveLength(1);
+    expect(vm.targetLabel).toBe("token permission");
+    expect(vm.reasons[0]).toEqual({ severity: "critical", title: "Approval to a flagged spender", count: 1 });
+    expect(vm.reportUrl).toMatch(/^http:\/\/localhost:3000\/scan#sig=/);
+    expect(lib.decide(permit, 20)).toBe("warn");
+  });
+
+  it("names the site a sign-in message is really for", () => {
+    expect(lib.signatureViewModel(wrongSite, settings).headline).toBe("Don't sign this. It would log someone in to app.example.org, which is not the site you are on.");
+    expect(lib.decide(wrongSite, 20)).toBe("warn");
+  });
+
+  it("lets an ordinary sign-in through with a notice", () => {
+    expect(lib.decide(signIn, 20)).toBe("allow");
+    expect(lib.notice(signIn)).toBe("TxShield: score 0/100. No significant risks detected by enabled checks. This is a sign-in message; read it in your wallet.");
+  });
+
+  it("lists what a signed order trades", () => {
+    const order = structuredClone(permit);
+    order.signature.kind = "marketplace_order";
+    order.approvals = [];
+    order.outgoing = [{ asset: { kind: "erc721", address: FROM, tokenId: "7" }, amount: "1", from: FROM, to: drainer.transaction.to }];
+    order.incoming = [];
+    const vm = lib.signatureViewModel(order, settings);
+    expect(vm.headline).toBe("Don't sign this. It gives away NFT #7, and you get nothing back.");
+    expect(vm.receivesNothing).toBe(true);
+    order.incoming = [{ asset: { kind: "native" }, amount: "2000000000000000000" }];
+    expect(lib.signatureViewModel(order, settings).receives[0].label).toBe("2 ETH");
+  });
+
+  it("warns when a multisig transaction would fail", () => {
+    const r = structuredClone(signIn);
+    r.signature.kind = "safe_transaction";
+    r.transaction = { ...send, simulation: { ...send.simulation, status: "reverted" } };
+    expect(lib.decide(r, 20)).toBe("warn");
+    expect(lib.notice(r)).not.toMatch(/\bsafe\b/i);
+    expect(lib.signatureViewModel(r, settings).sendsTitle).toBe("The multisig sends");
+  });
+});
+
+describe("batches", () => {
+  it("shows the approval hidden behind a small payment", () => {
+    const vm = lib.viewModel(batch, {});
+    expect(vm.targetLabel).toBe("2 calls in one batch");
+    expect(vm.headline).toBe("Don't sign this. It sends 0.01 ETH out of your wallet, and you receive nothing. It also lets 0x0000…dEaD spend an unlimited amount of your tokens at 0x9fE4…a6e0.");
+  });
+});
+
+describe("reportLink", () => {
+  it("survives any text and refuses bad or oversized input", () => {
+    const req = { chainId: 1, message: "héllo ✓ 👋" };
+    const data = lib.reportLink("http://localhost:3000", "signature", req).split("#sig=")[1];
+    expect(data).toMatch(/^[A-Za-z0-9_-]+$/);
+    expect(JSON.parse(Buffer.from(data, "base64url").toString("utf8"))).toEqual(req);
+    expect(lib.reportLink("javascript:alert(1)", "signature", req)).toBe("");
+    expect(lib.reportLink("http://localhost:3000", "transaction", { data: "0x" + "00".repeat(50000) })).toBe("");
+  });
+});
+
+describe("analyze a signature", () => {
+  const settings = { ...lib.DEFAULTS, apiKey: "k" };
+  it("uses the signature endpoint and explains an old server", async () => {
+    const urls = [];
+    const ok = await lib.analyze(settings, {}, async (url) => (urls.push(url), { ok: true, status: 200, json: async () => permit }), undefined, "signature");
+    expect(ok.ok).toBe(true);
+    expect(urls).toEqual(["http://127.0.0.1:18080/api/v1/signatures/analyze"]);
+    const old = await lib.analyze(settings, {}, async () => ({ ok: false, status: 404, json: async () => ({}) }), undefined, "signature");
+    expect(old.error).toMatch(/too old/);
   });
 });

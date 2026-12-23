@@ -82,6 +82,110 @@
     return { ok: true, request: req };
   }
 
+  const SIGN_METHODS = new Set(["personal_sign", "eth_sign", "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4"]);
+
+  /** Text of a personal_sign message, which wallets receive as text or as 0x-hex. */
+  function messageText(message) {
+    if (!HEX_DATA.test(message) || message === "0x") return message;
+    const bytes = message.slice(2).match(/../g).map((b) => parseInt(b, 16));
+    try {
+      return new TextDecoder().decode(new Uint8Array(bytes));
+    } catch {
+      return "";
+    }
+  }
+
+  /**
+   * Converts a wallet signing request into a TxShield signature request.
+   * The site's address is only included for sign-in messages, where the
+   * check needs it; otherwise the API never learns which site is asking.
+   */
+  function toSignatureRequest(method, params, chainIdRaw, account, origin) {
+    if (!Array.isArray(params)) return { ok: false, error: "missing parameters" };
+    const chainId = parseChainId(chainIdRaw);
+    if (!chainId) return { ok: false, error: "unknown chain" };
+    // Address and content come in either order: personal_sign and the first
+    // eth_signTypedData put the content first, the others the address. Like
+    // wallets, take whichever parameter is an address.
+    const isAddr = (v) => typeof v === "string" && ADDRESS.test(v);
+    const contentFirst = method === "personal_sign" || method === "eth_signTypedData_v1" || (method === "eth_signTypedData" && !isAddr(params[0]));
+    let [content, from] = contentFirst ? [params[0], params[1]] : [params[1], params[0]];
+    if (!isAddr(from) && isAddr(content)) [content, from] = [from, content];
+    if (!isAddr(from)) from = account;
+    if (!isAddr(from)) return { ok: false, error: "missing or invalid account" };
+    const req = { chainId, from, method: method === "eth_signTypedData_v1" ? "eth_signTypedData" : method };
+    if (method === "personal_sign" || method === "eth_sign") {
+      if (typeof content !== "string") return { ok: false, error: "the message is not text" };
+      req.message = content;
+      const text = messageText(content).toLowerCase().replace(/\s+/g, " ");
+      if (origin && text.includes("sign in with your ethereum account")) req.origin = origin;
+      return { ok: true, request: req };
+    }
+    if (content == null || (typeof content !== "string" && typeof content !== "object")) return { ok: false, error: "the message to sign is missing" };
+    req.typedData = content;
+    return { ok: true, request: req };
+  }
+
+  /** Converts wallet_sendCalls (EIP-5792) into an analyze request. */
+  function toBatchRequest(batch, chainIdRaw, account) {
+    if (!batch || typeof batch !== "object" || !Array.isArray(batch.calls) || batch.calls.length === 0) return { ok: false, error: "the batch has no calls" };
+    const chainId = parseChainId(batch.chainId ?? chainIdRaw);
+    if (!chainId) return { ok: false, error: "unknown chain" };
+    const from = batch.from ?? account;
+    if (typeof from !== "string" || !ADDRESS.test(from)) return { ok: false, error: "missing or invalid sender" };
+    const calls = [];
+    for (const [i, c] of batch.calls.entries()) {
+      const n = `call ${i + 1}`;
+      if (!c || typeof c !== "object") return { ok: false, error: `${n} is not readable` };
+      if (c.to == null || c.to === "") return { ok: false, error: `${n} creates a contract, which cannot be checked inside a batch` };
+      const one = toApiRequest({ from, to: c.to, value: c.value, data: c.data }, chainId);
+      if (!one.ok) return { ok: false, error: `${n}: ${one.error}` };
+      const { to, value, data } = one.request;
+      calls.push({ to, ...(value !== undefined && { value }), ...(data !== undefined && { data }) });
+    }
+    return { ok: true, request: { chainId, from, simulate: true, persist: false, calls } };
+  }
+
+  /**
+   * Turns any intercepted wallet request ({method, params, chainId, account})
+   * into { ok, kind: "transaction"|"signature", request }, or
+   * { ok: false, kind, error } when TxShield cannot check it.
+   */
+  function toCheck(msg, origin) {
+    const { method, params, chainId, account } = msg || {};
+    if (SIGN_METHODS.has(method)) return { kind: "signature", ...toSignatureRequest(method, params, chainId, account, origin) };
+    if (method === "wallet_grantPermissions" || method === "wallet_requestExecutionPermissions") {
+      return { ok: false, kind: "permission", error: "This site asks for a standing permission to act for your account. TxShield cannot check what it would do with it." };
+    }
+    const first = Array.isArray(params) ? params[0] : null;
+    if (method === "wallet_sendCalls") return { kind: "transaction", ...toBatchRequest(first, chainId, account) };
+    if (method !== "eth_sendTransaction" && method !== "eth_signTransaction") return { ok: false, kind: "transaction", error: "unknown request" };
+    if (first && typeof first === "object" && Array.isArray(first.authorizationList) && first.authorizationList.length > 0) {
+      return { ok: false, kind: "transaction", error: "it would let another contract's code run as your account (EIP-7702), which TxShield cannot check. Only wallets themselves should ask for this" };
+    }
+    const tx = first && typeof first === "object" ? { ...first, from: first.from || account } : null;
+    return { kind: "transaction", ...toApiRequest(tx, (tx && tx.chainId) || chainId) };
+  }
+
+  const API_PATH = { transaction: "/api/v1/analyze", signature: "/api/v1/signatures/analyze" };
+
+  /** Longest request that still fits in a link to the dashboard. */
+  const MAX_LINK = 60000;
+
+  /**
+   * A dashboard link that repeats the check with every detail. The request is
+   * in the part after "#", which browsers never send to a server.
+   */
+  function reportLink(dashboardUrl, kind, request) {
+    const base = normalizeApiUrl(dashboardUrl);
+    if (!base || !request) return "";
+    const bytes = new TextEncoder().encode(JSON.stringify(request));
+    let bin = "";
+    for (const b of bytes) bin += String.fromCharCode(b);
+    const data = btoa(bin).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+    return data.length > MAX_LINK ? "" : `${base}/scan#${kind === "signature" ? "sig" : "tx"}=${data}`;
+  }
+
   const INSTALL_PREFIX = "txsi_";
 
   async function readBody(res) {
@@ -111,10 +215,13 @@
   }
 
   /**
-   * Calls POST /api/v1/analyze. Never throws. tokens ({get, set}, optional)
+   * Sends a check to the API. Never throws. tokens ({get, set}, optional)
    * stores the anonymous install token used when no API key is configured.
+   * kind is "transaction" (default) or "signature".
    */
-  async function analyze(settings, request, fetchImpl, tokens) {
+  async function analyze(settings, request, fetchImpl, tokens, kind) {
+    const path = API_PATH[kind || "transaction"];
+    if (!path) return { ok: false, error: "Unknown kind of check." };
     const base = normalizeApiUrl(settings.apiUrl);
     if (!base) return { ok: false, error: "The TxShield API URL in the extension settings is not a valid http(s) URL." };
     const doFetch = fetchImpl || fetch;
@@ -128,13 +235,14 @@
         const bearer = await credential(base, settings, tokens, doFetch, ctrl.signal);
         const headers = { "Content-Type": "application/json" };
         if (bearer) headers.Authorization = `Bearer ${bearer}`;
-        res = await doFetch(`${base}/api/v1/analyze`, { method: "POST", headers, body: JSON.stringify(request), signal: ctrl.signal, credentials: "omit" });
+        res = await doFetch(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(request), signal: ctrl.signal, credentials: "omit" });
         body = await readBody(res);
         const expired = res.status === 401 && bearer.startsWith(INSTALL_PREFIX) && body && body.error && body.error.code === "invalid_install_token";
         if (!expired || !tokens) break;
         await tokens.set(""); // server restarted with a new secret: get a fresh token once
       }
       if (!res.ok) {
+        if (res.status === 404 && kind === "signature") return { ok: false, error: "This TxShield API is too old to check signatures.", status: 404 };
         const msg = body && body.error && typeof body.error.message === "string" ? body.error.message : `HTTP ${res.status}`;
         const fields = body && body.error && Array.isArray(body.error.fields) ? body.error.fields.map((f) => `${f.field}: ${f.message}`).join("; ") : "";
         return { ok: false, error: `TxShield API error: ${msg}${fields ? ` (${fields})` : ""}`, status: res.status };
@@ -152,7 +260,8 @@
   /** "warn" shows the full warning; "allow" lets the transaction through with a short notice. */
   function decide(report, threshold) {
     const t = Number.isFinite(threshold) ? threshold : DEFAULTS.threshold;
-    if (report.simulation && report.simulation.status === "reverted") return "warn";
+    const sim = report.simulation || (report.transaction && report.transaction.simulation);
+    if (sim && sim.status === "reverted") return "warn";
     return report.risk.score >= t ? "warn" : "allow";
   }
 
@@ -217,10 +326,6 @@
   const CATEGORY_LABEL = { low: "Low observed risk", moderate: "Moderate risk", elevated: "Elevated risk", high: "High risk", critical: "Critical risk" };
 
   /**
-   * What the warning shows, derived only from the report. Plain language for
-   * people who will never read calldata. Never says "safe".
-   */
-  /**
    * Describes what the transaction does with its target, claiming only what
    * the report shows: a plain transfer goes "to" an address; a function call
    * "calls" it (flagged when the address has no code, TXS-INTERACT-005).
@@ -228,6 +333,7 @@
    */
   function targetLabel(report) {
     const tx = report.transaction || {};
+    if (tx.batchSize) return `${tx.batchSize} calls in one batch`;
     if (!tx.to || tx.kind === "contract_creation") return "creates a contract";
     const target = shortHex(tx.to);
     if (tx.kind === "native_transfer") return `to ${target}`;
@@ -235,7 +341,132 @@
     return noCode ? `calls ${target} (an address with no code)` : `calls ${target}`;
   }
 
-  function viewModel(report, settings) {
+  /** Token permissions given away, in words. symbolOf(token) may return "". */
+  function describePermissions(approvals, symbolOf, mine) {
+    const out = [];
+    for (const a of approvals || []) {
+      if (!mine(a) || a.revocation || a.approved === false) continue;
+      const sym = symbolOf(a.token);
+      const at = shortHex(a.token || a.contract);
+      const token = sym ? `${sym}*` : `tokens at ${at}`;
+      let what;
+      if (a.approved === true) what = `every NFT you own in collection ${at}`;
+      else if (a.tokenId) what = `NFT #${cleanText(String(a.tokenId), 40)} of ${at}`;
+      else if (a.unlimited) what = `an unlimited amount of your ${token}`;
+      else if (!a.amount) what = `an amount TxShield could not read of your ${token}`;
+      else what = `up to ${groupDigits(String(a.amount))} base units of your ${token}`;
+      out.push({ spender: shortHex(a.spender), what, unlimited: Boolean(a.unlimited || a.approved === true), signed: Boolean(a.signed) });
+    }
+    return out;
+  }
+
+  /** The most serious findings, one line per distinct title. */
+  function topReasons(list) {
+    const findings = [...(list || [])].sort((a, b) => (SEV_RANK[b.severity] || 0) - (SEV_RANK[a.severity] || 0));
+    const reasons = [];
+    for (const f of findings) {
+      if (f.severity === "info") continue;
+      const title = cleanText(f.title, 120);
+      const seen = reasons.find((r) => r.title === title);
+      if (seen) seen.count += 1;
+      else reasons.push({ severity: f.severity, title, count: 1 });
+    }
+    return reasons.slice(0, 3);
+  }
+
+  const DISCLAIMER = "TxShield checks are heuristics and not exhaustive. A low score is not a guarantee of safety.";
+
+  const SIGNATURE_LABEL = {
+    token_permission: "token permission",
+    token_transfer: "signed token transfer",
+    marketplace_order: "marketplace order",
+    safe_transaction: "multisig transaction",
+    sign_in: "sign-in message",
+    text: "text message",
+    unknown_typed_data: "unrecognized message",
+    opaque_data: "unreadable message",
+  };
+
+  /** What the warning shows for a signature request. */
+  function signatureViewModel(report, settings, request) {
+    const sig = report.signature || {};
+    const cat = report.risk.category;
+    const severe = cat === "high" || cat === "critical";
+    // A multisig (Safe) transaction carries a full report of what the multisig
+    // would do. Called "multisig" because "Safe transaction" reads as a promise.
+    const inner = report.transaction ? viewModel(report.transaction, settings) : null;
+    const asset = (a) => describeAsset(a.asset, a.amount || "", sig.chainId);
+    const symbols = new Map();
+    for (const a of [...(report.outgoing || []), ...(report.incoming || [])]) if (a.asset.address && a.asset.symbol) symbols.set(a.asset.address.toLowerCase(), cleanText(a.asset.symbol, 16));
+    const permissions = inner
+      ? inner.permissions
+      : describePermissions(report.approvals, (t) => symbols.get(String(t || "").toLowerCase()) || "", (a) => a.ownerIsSender !== false);
+    const sends = inner ? inner.sends : (report.outgoing || []).map(asset);
+    const receives = inner ? inner.receives : (report.incoming || []).map(asset);
+    const oneWay = sends.length > 0 && receives.length === 0;
+
+    let headline;
+    if (severe && permissions.length) {
+      const p = permissions[0];
+      headline = `Don't sign this. It lets ${p.spender} take ${p.what}${permissions.length > 1 ? `, plus ${permissions.length - 1} more permission(s)` : ""}, without another confirmation.`;
+    } else if (severe && oneWay) {
+      headline = `Don't sign this. It gives away ${joinList(sends.slice(0, 3).map((s) => s.label + (s.unverified ? "*" : "")))}${sends.length > 3 ? " and more" : ""}, and you get nothing back.`;
+    } else if (severe && sig.kind === "sign_in") {
+      headline = `Don't sign this. It would log someone in to ${cleanText((sig.signIn && sig.signIn.domain) || "another site", 80)}, which is not the site you are on.`;
+    } else if (severe) {
+      headline = "Don't sign this unless you are certain. TxShield found serious risks.";
+    } else if (sig.kind === "opaque_data") {
+      headline = "TxShield cannot read what this signature approves.";
+    } else if (sig.kind === "unknown_typed_data") {
+      headline = "TxShield does not recognize this message. Read it carefully before signing.";
+    } else if (cat === "low") {
+      headline = "No significant risks detected by enabled checks.";
+    } else {
+      headline = "Review this carefully before signing.";
+    }
+    return {
+      kind: "signature",
+      score: report.risk.score,
+      category: cat,
+      categoryLabel: CATEGORY_LABEL[cat] || cat,
+      confidence: report.risk.confidence,
+      headline,
+      sendsTitle: inner ? "The multisig sends" : "You give",
+      receivesTitle: inner ? "The multisig receives" : "You get",
+      sends,
+      receives,
+      receivesNothing: oneWay,
+      permissions: permissions.slice(0, 4),
+      recipients: inner ? inner.recipients : [...new Set((report.outgoing || []).map((a) => a.to).filter(Boolean).map(shortHex))].slice(0, 3),
+      reasons: topReasons(report.findings),
+      recommendation: cleanText((report.recommendations || [])[0] || "", 240),
+      // Signatures are read, not simulated; only a Safe transaction is.
+      simulated: inner ? inner.simulated : true,
+      notSimulatedReason: inner ? inner.notSimulatedReason : "",
+      anyUnverified: sends.concat(receives).some((s) => s.unverified),
+      chainName: CHAIN_NAME[sig.chainId] || `chain ${sig.chainId}`,
+      targetLabel: SIGNATURE_LABEL[sig.kind] || "signature request",
+      // The lists already say it when assets or permissions are involved.
+      description: permissions.length || sends.length ? "" : cleanText(sig.description, 400),
+      reportUrl: reportLink(settings && settings.dashboardUrl, "signature", request),
+      disclaimer: DISCLAIMER,
+    };
+  }
+
+  /** The short notice for a request that needs no warning. */
+  function notice(report) {
+    const sig = report.signature;
+    const score = `TxShield: score ${report.risk.score}/100.`;
+    if (!sig) return `${score} No significant risks detected by enabled checks. Review the details in your wallet.`;
+    if (sig.kind === "unknown_typed_data") return "TxShield does not recognize this message, so it cannot say what signing it approves. Read it carefully in your wallet.";
+    return `${score} No significant risks detected by enabled checks. This is a ${SIGNATURE_LABEL[sig.kind] || "signature request"}; read it in your wallet.`;
+  }
+
+  /**
+   * What the warning shows, derived only from the report. Plain language for
+   * people who will never read calldata. Never says "safe".
+   */
+  function viewModel(report, settings, request) {
     const tx = report.transaction || {};
     const chainId = tx.chainId;
     const sender = tx.from;
@@ -278,25 +509,14 @@
       const hit = changes.concat(transfers.map((t) => ({ asset: t.asset }))).find((c) => sameAddr(c.asset.address, token) && c.asset.symbol);
       return hit ? cleanText(hit.asset.symbol, 16) : "";
     };
-    const permissions = [];
-    for (const a of report.approvals || []) {
-      if (!a.ownerIsSender || a.revocation || a.approved === false) continue;
-      const sym = symbolOf(a.token);
-      const token = sym ? `${sym}*` : `tokens at ${shortHex(a.token)}`;
-      let what;
-      if (a.approved === true) what = `every NFT you own in collection ${shortHex(a.token)}`;
-      else if (a.tokenId) what = `NFT #${cleanText(String(a.tokenId), 40)} of ${shortHex(a.token)}`;
-      else if (a.unlimited) what = `an unlimited amount of your ${token}`;
-      else what = `up to ${groupDigits(String(a.amount || "0"))} base units of your ${token}`;
-      permissions.push({ spender: shortHex(a.spender), what, unlimited: Boolean(a.unlimited || a.approved === true), signed: Boolean(a.signed) });
-    }
+    const permissions = describePermissions(report.approvals, symbolOf, (a) => a.ownerIsSender);
 
     const cat = report.risk.category;
     let headline;
     if (sim && sim.status === "reverted") {
       headline = "This transaction would fail. It reverts in simulation, and you would still pay gas.";
     } else if ((cat === "high" || cat === "critical") && sends.length && !receives.length) {
-      headline = `Don't sign this. It sends ${joinList(sends.slice(0, 3).map((s) => s.label + (s.unverified ? "*" : "")))}${sends.length > 3 ? " and more" : ""} out of your wallet, and you receive nothing.`;
+      headline = `Don't sign this. It sends ${joinList(sends.slice(0, 3).map((s) => s.label + (s.unverified ? "*" : "")))}${sends.length > 3 ? " and more" : ""} out of your wallet, and you receive nothing.${permissions.length ? ` It also lets ${permissions[0].spender} spend ${permissions[0].what}.` : ""}`;
     } else if ((cat === "high" || cat === "critical") && permissions.length) {
       const p = permissions[0];
       headline = `Don't sign this. It lets ${p.spender} spend ${p.what}${permissions.length > 1 ? `, plus ${permissions.length - 1} more permission(s)` : ""}.`;
@@ -308,20 +528,8 @@
       headline = "Review this carefully before signing.";
     }
 
-    const findings = [...(report.findings || [])].sort((a, b) => (SEV_RANK[b.severity] || 0) - (SEV_RANK[a.severity] || 0));
-    // One line per distinct reason (a rule can fire once per asset).
-    const reasons = [];
-    for (const f of findings) {
-      if (f.severity === "info") continue;
-      const title = cleanText(f.title, 120);
-      const seen = reasons.find((r) => r.title === title);
-      if (seen) seen.count += 1;
-      else reasons.push({ severity: f.severity, title, count: 1 });
-    }
-    reasons.splice(3);
-
-    const base = normalizeApiUrl(settings && settings.dashboardUrl);
     return {
+      kind: "transaction",
       score: report.risk.score,
       category: cat,
       categoryLabel: CATEGORY_LABEL[cat] || cat,
@@ -332,7 +540,7 @@
       receivesNothing: simRan && sends.length > 0 && receives.length === 0,
       permissions: permissions.slice(0, 4),
       recipients: recipients.slice(0, 3).map(shortHex),
-      reasons,
+      reasons: topReasons(report.findings),
       recommendation: cleanText((report.recommendations || [])[0] || "", 240),
       simulated: simRan,
       notSimulatedReason: simRan ? "" : cleanText((sim && sim.incompleteReasons && sim.incompleteReasons[0]) || "This transaction was not simulated, so wallet changes are unknown.", 200),
@@ -340,10 +548,10 @@
       chainName: CHAIN_NAME[chainId] || `chain ${chainId}`,
       target: shortHex(tx.to || ""),
       targetLabel: targetLabel(report),
-      reportUrl: base && report.id ? `${base}/analyses/${encodeURIComponent(report.id)}` : "",
-      disclaimer: "TxShield checks are heuristics and not exhaustive. A low score is not a guarantee of safety.",
+      reportUrl: reportLink(settings && settings.dashboardUrl, "transaction", request),
+      disclaimer: DISCLAIMER,
     };
   }
 
-  return { DEFAULTS, normalizeApiUrl, parseChainId, toApiRequest, analyze, decide, viewModel, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
+  return { DEFAULTS, normalizeApiUrl, parseChainId, toApiRequest, toSignatureRequest, toBatchRequest, toCheck, reportLink, analyze, decide, viewModel, signatureViewModel, notice, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
 });
