@@ -23,6 +23,14 @@ const (
 	ApprovalPermit2 ApprovalKind = "permit2_allowance"
 	// ApprovalPermit2Signed: Permit2 permit / permitBatch (signature-based).
 	ApprovalPermit2Signed ApprovalKind = "permit2_permit"
+	// ApprovalPermit2Transfer: Permit2 SignatureTransfer. The spender may
+	// take up to Amount once, with the signature alone.
+	ApprovalPermit2Transfer ApprovalKind = "permit2_transfer"
+	// ApprovalNFTPermit: EIP-4494 style permit for one NFT.
+	ApprovalNFTPermit ApprovalKind = "erc721_permit"
+	// ApprovalOperatorPermit: signed operator approval for a collection
+	// (Uniswap v4 positions).
+	ApprovalOperatorPermit ApprovalKind = "operator_permit"
 )
 
 // ApprovalGrant is a token permission that the transaction would grant or

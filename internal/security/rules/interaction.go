@@ -111,21 +111,26 @@ func (unknownTargetRule) Metadata() models.RuleMetadata {
 }
 
 func (r unknownTargetRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
-	if len(ac.ReputationSources) == 0 || ac.Tx.To == nil || ac.Decoded == nil || ac.Decoded.Kind == models.CallNativeTransfer {
+	if len(ac.ReputationSources) == 0 {
 		return nil, nil
 	}
-	to := *ac.Tx.To
-	if len(ac.Reputation[to]) > 0 {
-		return nil, nil
+	var out []models.Finding
+	seen := map[common.Address]bool{}
+	for _, c := range core.TopCalls(ac.Tx, ac.Decoded) {
+		if seen[c.To] || c.Call.Kind == models.CallNativeTransfer || len(ac.Reputation[c.To]) > 0 {
+			continue
+		}
+		if info := ac.Contracts[c.To]; ac.ContractsKnown && info != nil && !info.IsContract {
+			continue // TXS-INTERACT-005 covers calldata to accounts
+		}
+		seen[c.To] = true
+		f := core.NewFinding(r.Metadata(), c.To.Hex())
+		f.Source = models.SourceHeuristic
+		f.Description = fmt.Sprintf("No reputation record for target %s in %d source(s).", c.To.Hex(), len(ac.ReputationSources))
+		f.Subjects = []string{c.To.Hex()}
+		out = append(out, f)
 	}
-	if info := ac.Contracts[to]; ac.ContractsKnown && info != nil && !info.IsContract {
-		return nil, nil // TXS-INTERACT-005 covers calldata to accounts
-	}
-	f := core.NewFinding(r.Metadata(), to.Hex())
-	f.Source = models.SourceHeuristic
-	f.Description = fmt.Sprintf("No reputation record for target %s in %d source(s).", to.Hex(), len(ac.ReputationSources))
-	f.Subjects = []string{to.Hex()}
-	return []models.Finding{f}, nil
+	return out, nil
 }
 
 // --- TXS-INTERACT-004 -------------------------------------------------------
@@ -135,7 +140,7 @@ type unverifiedRule struct{}
 func (unverifiedRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
 		ID: "TXS-INTERACT-004", Name: "Unverified contract",
-		Description:        "A called contract has no verified source code according to the configured verification source, so its behavior cannot be reviewed.",
+		Description:        "A called contract, or one that gets a token permission, has no verified source code according to the configured verification source, so its behavior cannot be reviewed.",
 		Category:           models.CategoryInteraction,
 		DefaultSeverity:    models.SeverityMedium,
 		DefaultConfidence:  models.ConfidenceMedium,
@@ -147,11 +152,7 @@ func (unverifiedRule) Metadata() models.RuleMetadata {
 func (r unverifiedRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	seen := map[common.Address]bool{}
-	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
-		if fr.Call.CallType != models.CallTypeCall || fr.Call.Target == "" {
-			return
-		}
-		a := common.HexToAddress(fr.Call.Target)
+	check := func(a common.Address) {
 		info := ac.Contracts[a]
 		if seen[a] || info == nil || !info.IsContract || info.Verified == nil || *info.Verified {
 			return
@@ -159,9 +160,22 @@ func (r unverifiedRule) Evaluate(_ context.Context, ac *interfaces.AnalysisConte
 		seen[a] = true
 		f := core.NewFinding(r.Metadata(), a.Hex())
 		f.Description = fmt.Sprintf("Contract %s has no verified source code.", a.Hex())
+		if info.Implementation != "" {
+			f.Description = fmt.Sprintf("Contract %s forwards to %s, which has no verified source code.", a.Hex(), info.Implementation)
+		}
 		f.Subjects = []string{a.Hex()}
 		out = append(out, f)
+	}
+	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
+		if fr.Call.CallType == models.CallTypeCall && fr.Call.Target != "" {
+			check(common.HexToAddress(fr.Call.Target))
+		}
 	})
+	for _, g := range ac.Approvals {
+		if g.OwnerIsSender && !g.Revocation {
+			check(common.HexToAddress(g.Spender))
+		}
+	}
 	return out, nil
 }
 
@@ -182,17 +196,23 @@ func (calldataToEOARule) Metadata() models.RuleMetadata {
 }
 
 func (r calldataToEOARule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
-	if !ac.ContractsKnown || ac.Tx.To == nil || len(ac.Tx.Data) == 0 {
+	if !ac.ContractsKnown {
 		return nil, nil
 	}
-	info := ac.Contracts[*ac.Tx.To]
-	if info == nil || info.IsContract {
-		return nil, nil
+	var out []models.Finding
+	seen := map[common.Address]bool{}
+	for _, c := range core.TopCalls(ac.Tx, ac.Decoded) {
+		info := ac.Contracts[c.To]
+		if seen[c.To] || len(c.Data) == 0 || info == nil || info.IsContract {
+			continue
+		}
+		seen[c.To] = true
+		f := core.NewFinding(r.Metadata(), c.To.Hex())
+		f.Description = fmt.Sprintf("%s has no code at block %d, but %d bytes of calldata are attached.", c.To.Hex(), info.AtBlock, len(c.Data))
+		f.Subjects = []string{c.To.Hex()}
+		out = append(out, f)
 	}
-	f := core.NewFinding(r.Metadata(), ac.Tx.To.Hex())
-	f.Description = fmt.Sprintf("%s has no code at block %d, but %d bytes of calldata are attached.", ac.Tx.To.Hex(), info.AtBlock, len(ac.Tx.Data))
-	f.Subjects = []string{ac.Tx.To.Hex()}
-	return []models.Finding{f}, nil
+	return out, nil
 }
 
 // --- TXS-INTERACT-006 -------------------------------------------------------

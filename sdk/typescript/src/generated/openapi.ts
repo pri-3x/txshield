@@ -169,6 +169,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/signatures/analyze": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Analyze a signing request
+         * @description Reads the message a site asks a wallet to sign (EIP-712 typed data, personal_sign, eth_sign) and reports what the signature would authorize: token permissions, signed transfers, marketplace orders, Safe transactions, or a sign-in. The signature itself is never needed. Reports are never stored.
+         */
+        post: operations["analyzeSignature"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/simulate": {
         parameters: {
             query?: never;
@@ -328,6 +348,7 @@ export interface components {
             /** @description arbitrary JSON */
             abi?: unknown;
             block?: string;
+            calls?: components["schemas"]["CallRequest"][];
             chainId: number;
             data?: string;
             from: string;
@@ -370,7 +391,7 @@ export interface components {
             contract: string;
             expiration?: number;
             /** @enum {string} */
-            kind: "erc20_allowance" | "erc20_allowance_increase" | "erc20_or_erc721_approval" | "erc721_token_approval" | "operator_approval" | "eip2612_permit" | "dai_permit" | "permit2_allowance" | "permit2_permit";
+            kind: "erc20_allowance" | "erc20_allowance_increase" | "erc20_or_erc721_approval" | "erc721_token_approval" | "operator_approval" | "eip2612_permit" | "dai_permit" | "permit2_allowance" | "permit2_permit" | "permit2_transfer" | "erc721_permit" | "operator_permit";
             owner: string;
             ownerIsSender: boolean;
             revocation: boolean;
@@ -400,7 +421,7 @@ export interface components {
             current?: components["schemas"]["ApprovalState"];
             expiration?: number;
             /** @enum {string} */
-            kind: "erc20_allowance" | "erc20_allowance_increase" | "erc20_or_erc721_approval" | "erc721_token_approval" | "operator_approval" | "eip2612_permit" | "dai_permit" | "permit2_allowance" | "permit2_permit";
+            kind: "erc20_allowance" | "erc20_allowance_increase" | "erc20_or_erc721_approval" | "erc721_token_approval" | "operator_approval" | "eip2612_permit" | "dai_permit" | "permit2_allowance" | "permit2_permit" | "permit2_transfer" | "erc721_permit" | "operator_permit";
             owner: string;
             ownerIsSender: boolean;
             revocation: boolean;
@@ -451,6 +472,12 @@ export interface components {
             revertReason?: string;
             to?: string;
             type: string;
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            value?: string;
+        };
+        CallRequest: {
+            data?: string;
+            to: string;
             /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
             value?: string;
         };
@@ -538,7 +565,7 @@ export interface components {
         };
         Finding: {
             /** @enum {string} */
-            category: "approval" | "interaction" | "value_transfer" | "dangerous_pattern" | "reputation" | "simulation";
+            category: "approval" | "interaction" | "value_transfer" | "dangerous_pattern" | "reputation" | "simulation" | "signature";
             /** @enum {string} */
             confidence: "low" | "medium" | "high";
             description: string;
@@ -570,6 +597,7 @@ export interface components {
             reputationSources: string[];
             rules: number;
             simulator: string;
+            sourceVerification: string[];
             version: string;
         };
         InstallResponse: {
@@ -639,8 +667,79 @@ export interface components {
             reason: string;
             ruleId?: string;
         };
+        SignInDetails: {
+            address: string;
+            chainId?: string;
+            domain: string;
+            expirationTime?: string;
+            statement?: string;
+            uri?: string;
+        };
+        SignatureDomain: {
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            chainId?: string;
+            name?: string;
+            salt?: string;
+            verifyingContract?: string;
+            version?: string;
+        };
+        SignatureReport: {
+            /** Format: date-time */
+            analyzedAt: string;
+            approvals: components["schemas"]["ApprovalGrant"][];
+            disclaimer: string;
+            enabledChecks: string[];
+            engineVersion: string;
+            findings: components["schemas"]["Finding"][];
+            id: string;
+            incoming: components["schemas"]["SignedAsset"][];
+            outgoing: components["schemas"]["SignedAsset"][];
+            recommendations: string[];
+            requestId?: string;
+            risk: components["schemas"]["RiskAssessment"];
+            signature: components["schemas"]["SignatureSummary"];
+            transaction?: components["schemas"]["RiskReport"];
+            verdict: string;
+            warnings?: string[];
+        };
+        SignatureRequest: {
+            chainId: number;
+            from: string;
+            message?: string;
+            /** @enum {string} */
+            method: "eth_signTypedData_v4" | "eth_signTypedData_v3" | "eth_signTypedData" | "personal_sign" | "eth_sign";
+            origin?: string;
+            /** @description arbitrary JSON */
+            typedData?: unknown;
+        };
+        SignatureSummary: {
+            chainId: number;
+            chainName?: string;
+            description: string;
+            domain?: components["schemas"]["SignatureDomain"];
+            from: string;
+            /** @enum {string} */
+            kind: "token_permission" | "token_transfer" | "marketplace_order" | "safe_transaction" | "sign_in" | "text" | "unknown_typed_data" | "opaque_data";
+            message?: components["schemas"]["DecodedParam"][];
+            /** @enum {string} */
+            method: "eth_signTypedData_v4" | "eth_signTypedData_v3" | "eth_signTypedData" | "personal_sign" | "eth_sign";
+            primaryType?: string;
+            signIn?: components["schemas"]["SignInDetails"];
+            standard?: string;
+            text?: string;
+            typeString?: string;
+            validUntil?: number;
+        };
+        SignedAsset: {
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            amount: string;
+            asset: components["schemas"]["AssetRef"];
+            from?: string;
+            to?: string;
+        };
         SimulateRequest: {
             block?: string;
+            calls?: components["schemas"]["CallRequest"][];
             chainId: number;
             data?: string;
             from: string;
@@ -688,6 +787,7 @@ export interface components {
         };
         TransactionRequest: {
             block?: string;
+            calls?: components["schemas"]["CallRequest"][];
             chainId: number;
             data?: string;
             from: string;
@@ -704,6 +804,7 @@ export interface components {
             value?: string;
         };
         TransactionSummary: {
+            batchSize?: number;
             block: string;
             chainId: number;
             chainName?: string;
@@ -1305,6 +1406,102 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+        };
+    };
+    analyzeSignature: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SignatureRequest"];
+            };
+        };
+        responses: {
+            /** @description Signature report */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SignatureReport"];
+                };
+            };
+            /** @description Invalid input (see `error.fields`) */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Missing or invalid API key (only when keys are configured) */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Body or message too large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Unsupported (e.g. RPC endpoint serves a different chain) */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Rate limited (see `Retry-After`) */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Internal error */
+            500: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Engine unavailable */
+            503: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
+            };
+            /** @description Timed out */
+            504: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorBody"];
+                };
             };
         };
     };

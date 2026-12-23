@@ -54,9 +54,10 @@ func affectsSender(ac *interfaces.AnalysisContext, g models.ApprovalGrant) bool 
 	if g.Revocation {
 		return false
 	}
-	// An approval "executed" on an address without code grants nothing
-	// (TXS-INTERACT-005 reports the misdirected call instead).
-	if info := ac.Contracts[common.HexToAddress(g.Contract)]; ac.ContractsKnown && info != nil && !info.IsContract {
+	// An approval executed now on an address without code grants nothing
+	// (TXS-INTERACT-005 reports the misdirected call instead). A signed one
+	// stays usable, and counts once a contract is deployed there.
+	if info := ac.Contracts[common.HexToAddress(g.Contract)]; !ac.Deferred && ac.ContractsKnown && info != nil && !info.IsContract {
 		return false
 	}
 	if g.OwnerIsSender {
@@ -90,6 +91,10 @@ func tokenLabel(g models.ApprovalGrant) string {
 	return g.Token
 }
 
+func isOperator(g models.ApprovalGrant) bool {
+	return g.Kind == models.ApprovalOperator || g.Kind == models.ApprovalOperatorPermit
+}
+
 func grantSubjects(g models.ApprovalGrant) []string { return []string{g.Token, g.Spender} }
 
 // --- TXS-APPROVAL-001 -------------------------------------------------------
@@ -112,7 +117,7 @@ func (unlimitedRule) Metadata() models.RuleMetadata {
 func (r unlimitedRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	for _, g := range ac.Approvals {
-		if !affectsSender(ac, g) || !g.Unlimited || g.Kind == models.ApprovalOperator {
+		if !affectsSender(ac, g) || !g.Unlimited || isOperator(g) {
 			continue
 		}
 		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
@@ -188,7 +193,7 @@ func (operatorRule) Metadata() models.RuleMetadata {
 func (r operatorRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	for _, g := range ac.Approvals {
-		if !affectsSender(ac, g) || g.Kind != models.ApprovalOperator {
+		if !affectsSender(ac, g) || !isOperator(g) {
 			continue
 		}
 		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
@@ -230,6 +235,12 @@ func (r eoaSpenderRule) Evaluate(_ context.Context, ac *interfaces.AnalysisConte
 		}
 		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
 		f.Description = fmt.Sprintf("Spender %s has no contract code at block %d.", g.Spender, info.AtBlock)
+		if ac.Signature != nil {
+			// Applications ask for signed permissions on behalf of their own
+			// contracts; a plain account collecting one is how wallets get drained.
+			f.Confidence = models.ConfidenceHigh
+			f.Description += " Real applications collect signed permissions for a contract, not for a personal account."
+		}
 		f.Evidence = []models.Evidence{grantEvidence(g), core.Evidence("chain_state", "eth_getCode returned empty code", models.SourceFact, map[string]string{"address": g.Spender})}
 		f.Subjects = grantSubjects(g)
 		out = append(out, f)

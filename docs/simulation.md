@@ -182,6 +182,16 @@ state read during the fork.
 Results, including throughput with 1, 2, and 4 workers and the loopback
 connection-churn caveat, are in [benchmarks.md](benchmarks.md#simulation).
 
+## Batches
+
+A `calls` request (EIP-5792 `wallet_sendCalls`) runs as one transaction from
+the wallet to itself. For the simulation only, the wallet's address is given
+the code of a small executor
+([`BatchExecutor.sol`](../contracts/fixtures/BatchExecutor.sol)) through a
+state override (`anvil_setCode` on the private fork), so every call has the
+wallet as `msg.sender`, as it would in a real batch. The executor accepts
+incoming NFTs and lets only the wallet itself start the batch.
+
 ## Limitations
 
 - **Block time.** The simulated block uses Anvil's clock (close to wall-clock
@@ -192,11 +202,11 @@ connection-churn caveat, are in [benchmarks.md](benchmarks.md#simulation).
 - **Simulation detection.** Contracts can detect simulation (e.g. via
   `block.coinbase` or gas left). Static rules (approvals, embedded transfers,
   reputation) do not depend on simulation.
-- **Process arguments.** The fork RPC URL is passed on Anvil's command line,
-  so it is visible to other local processes (`ps`) on the same host.
 - **Balance diffs are sender-only.** Other parties' changes appear only as
   transfers.
-- **No state overrides yet.** E.g. "simulate as if the allowance were already
-  set" is not supported.
-- **Transaction hashes.** Historical replay by hash is not implemented
-  (planned with the scanner).
+- **No caller-supplied state overrides.** E.g. "simulate as if the allowance
+  were already set" is not supported.
+- **Transaction hashes.** A mined transaction is replayed on its parent block;
+  earlier transactions in the same block are not re-applied.
+- **Batches are all or nothing.** A wallet that sends the calls one by one can
+  stop halfway, which the simulation does not show.

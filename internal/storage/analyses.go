@@ -142,7 +142,7 @@ func (s *AnalysisStore) SaveReport(ctx context.Context, r *models.RiskReport, tx
 	if s.opts.StoreSender {
 		from = tx.From.Bytes()
 	}
-	if tx.To != nil {
+	if tx.To != nil && (s.opts.StoreSender || *tx.To != tx.From) { // batches and self-transfers go to the sender
 		to = tx.To.Bytes()
 	}
 	if sel, ok := tx.Selector(); ok {
@@ -150,6 +150,10 @@ func (s *AnalysisStore) SaveReport(ctx context.Context, r *models.RiskReport, tx
 	}
 	if s.opts.StoreCalldata {
 		calldata = tx.Data
+	}
+	value := tx.Value.String()
+	if tx.IsBatch() { // the calls carry the value, not the batch itself
+		value = string(r.Transaction.Value)
 	}
 	completeness := models.CompletenessNone
 	var block *int64
@@ -173,7 +177,7 @@ func (s *AnalysisStore) SaveReport(ctx context.Context, r *models.RiskReport, tx
 			  simulation_completeness, finding_count, report, engine_version, created_at, expires_at)
 			VALUES ($1, nullif($2, ''), $3, $4, $5, $6::numeric, $7, $8, $9, $10, nullif($11, ''), $12, $13, $14, $15, $16, $17, $18, $19, $20, $21)`,
 			id, trunc(r.RequestID, 64), int64(tx.ChainID), from, to, //nolint:gosec // chain IDs are bounded by models.MaxChainID
-			tx.Value.String(), selector, s.calldataHash(tx.Data), calldata, block, method, string(kind),
+			value, selector, s.calldataHash(tx.Data), calldata, block, method, string(kind),
 			r.Risk.Score, string(r.Risk.Category), r.Risk.Confidence.String(), string(completeness), len(r.Findings),
 			doc, trunc(r.EngineVersion, 64), r.AnalyzedAt, expires)
 		if err != nil {

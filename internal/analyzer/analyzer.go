@@ -26,12 +26,18 @@ import (
 // Deps are the analyzer's collaborators. Decoder, Rules, and Scorer are
 // required; the rest are optional.
 type Deps struct {
-	Decoder    interfaces.Decoder
-	Rules      interfaces.RuleEngine
+	Decoder interfaces.Decoder
+	Rules   interfaces.RuleEngine
+	// SignatureRules judge signing requests (optional).
+	SignatureRules interfaces.RuleEngine
+
 	Scorer     interfaces.RiskScorer
 	Reputation *reputation.Aggregator
 	Inspector  interfaces.ContractInspector
 	Simulator  interfaces.Simulator
+	// Verifier looks up published source code of the contracts a transaction
+	// calls or gives permissions to (optional; needs Inspector).
+	Verifier interfaces.SourceVerifier
 	// Chains, when set, resolves the transaction's block reference to a
 	// concrete block once per analysis so that contract facts and
 	// simulation read the same state.
@@ -83,6 +89,9 @@ type Request struct {
 	BlockNumber uint64
 	// Timings, when non-nil, receives how long each stage took.
 	Timings *Timings
+	// deferred marks a transaction that is approved by a signature and sent
+	// later (see AnalysisContext.Deferred).
+	deferred bool
 }
 
 // Timings records the wall-clock duration of each analysis stage. Context
@@ -176,7 +185,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 			}
 			preCh <- g
 		}()
-		g = a.gather(ctx, tx.ChainID, pre, req.BlockNumber)
+		g = a.gather(ctx, tx.ChainID, pre, req.BlockNumber, sourceCandidates(tx, decoded, prelim))
 	}()
 
 	<-simDone
@@ -207,13 +216,13 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 	tm.Context = preDur
 	if extra := missing(all, pre); len(extra) > 0 {
 		t := time.Now()
-		g.merge(a.gather(ctx, tx.ChainID, extra, req.BlockNumber))
+		g.merge(a.gather(ctx, tx.ChainID, extra, req.BlockNumber, nil))
 		tm.Context += time.Since(t)
 	}
 
 	ac := &interfaces.AnalysisContext{
 		Tx: tx, Decoded: decoded, Simulation: sim, BlockNumber: req.BlockNumber, Now: a.d.Now(),
-		Contracts: g.contracts, Reputation: g.reputation,
+		Contracts: g.contracts, Reputation: g.reputation, Deferred: req.deferred,
 	}
 	if a.d.Reputation != nil {
 		ac.ReputationSources = a.d.Reputation.Sources()
@@ -270,7 +279,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 		Approvals:       ac.Approvals,
 		Simulation:      sim,
 		Recommendations: recommend(findings, sim, ac),
-		EnabledChecks:   a.enabledChecks(ruleMeta, sim),
+		EnabledChecks:   a.enabledChecks(ruleMeta, sim, g.source),
 		Warnings:        warnings,
 		Disclaimer:      models.Disclaimer,
 	}
@@ -309,10 +318,13 @@ func (a *Analyzer) simulate(ctx context.Context, req Request, warnings *[]string
 	return res
 }
 
-func (a *Analyzer) inspect(ctx context.Context, chainID uint64, addrs []common.Address, block uint64) (map[common.Address]*models.ContractInfo, int) {
+// inspect reads contract facts for addrs, and looks up the source code of
+// the contracts among those in source.
+func (a *Analyzer) inspect(ctx context.Context, chainID uint64, addrs []common.Address, block uint64, source map[common.Address]bool) (map[common.Address]*models.ContractInfo, int, sourceLookups) {
 	out := make(map[common.Address]*models.ContractInfo, len(addrs))
 	var mu sync.Mutex
 	var failures int
+	var looked sourceLookups
 	sem := make(chan struct{}, a.d.InspectConcurrency)
 	var wg sync.WaitGroup
 	for _, addr := range addrs {
@@ -326,20 +338,25 @@ func (a *Analyzer) inspect(ctx context.Context, chainID uint64, addrs []common.A
 				return
 			}
 			info, err := a.d.Inspector.Inspect(ctx, chainID, addr, block)
+			var one sourceLookups
+			if err == nil && info != nil && source[addr] {
+				one = a.lookUpSource(ctx, chainID, addr, info)
+			}
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil || info == nil {
 				failures++
 				return
 			}
+			looked.add(one)
 			out[addr] = info
 		}()
 	}
 	wg.Wait()
-	return out, failures
+	return out, failures, looked
 }
 
-func (a *Analyzer) enabledChecks(rules []models.RuleMetadata, sim *models.SimulationResult) []string {
+func (a *Analyzer) enabledChecks(rules []models.RuleMetadata, sim *models.SimulationResult, source sourceLookups) []string {
 	out := make([]string, 0, len(rules)+4)
 	for _, r := range rules {
 		out = append(out, r.ID)
@@ -351,6 +368,11 @@ func (a *Analyzer) enabledChecks(rules []models.RuleMetadata, sim *models.Simula
 	}
 	if a.d.Inspector != nil {
 		out = append(out, "contract-facts")
+		if a.d.Verifier != nil && source.covered() {
+			for _, s := range a.d.Verifier.Sources() {
+				out = append(out, "source-code:"+s)
+			}
+		}
 	}
 	if sim != nil && sim.Status != models.SimNotRun && sim.Status != models.SimError {
 		out = append(out, "simulation:"+sim.Backend)
@@ -390,8 +412,27 @@ func (a *Analyzer) Scorer() interfaces.RiskScorer { return a.d.Scorer }
 // Reputation returns the reputation aggregator (nil when none configured).
 func (a *Analyzer) Reputation() *reputation.Aggregator { return a.d.Reputation }
 
-// Rules returns metadata of the enabled rules.
-func (a *Analyzer) Rules() []models.RuleMetadata { return a.d.Rules.Rules() }
+// SourceVerifier returns the source code lookup (nil when none configured).
+func (a *Analyzer) SourceVerifier() interfaces.SourceVerifier { return a.d.Verifier }
+
+// Rules returns metadata of the enabled rules, for transactions first and
+// then those that only apply to signatures.
+func (a *Analyzer) Rules() []models.RuleMetadata {
+	out := a.d.Rules.Rules()
+	if a.d.SignatureRules == nil {
+		return out
+	}
+	seen := make(map[string]bool, len(out))
+	for _, r := range out {
+		seen[r.ID] = true
+	}
+	for _, r := range a.d.SignatureRules.Rules() {
+		if !seen[r.ID] {
+			out = append(out, r)
+		}
+	}
+	return out
+}
 
 // Decode exposes the analyzer's decoder (offline, no chain access).
 func (a *Analyzer) Decode(ctx context.Context, tx *models.Transaction, opts interfaces.DecodeOptions) (*models.DecodedCall, error) {

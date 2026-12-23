@@ -191,7 +191,27 @@ type TransactionRequest struct {
 	MaxFeePerGas         Quantity `json:"maxFeePerGas,omitempty"`
 	MaxPriorityFeePerGas Quantity `json:"maxPriorityFeePerGas,omitempty"`
 	Block                string   `json:"block,omitempty"`
+	// Calls is a batch the wallet would send as one request (EIP-5792
+	// wallet_sendCalls). It replaces to, value, and data.
+	Calls []CallRequest `json:"calls,omitempty"`
 }
+
+// CallRequest is one call of a batch.
+type CallRequest struct {
+	To    string   `json:"to"`
+	Value Quantity `json:"value,omitempty"`
+	Data  string   `json:"data,omitempty"`
+}
+
+// Call is one validated call of a batch.
+type Call struct {
+	To    common.Address
+	Value *big.Int
+	Data  []byte
+}
+
+// MaxBatchCalls bounds the number of calls in a batch.
+const MaxBatchCalls = 100
 
 // FeeModel describes which fee fields a transaction uses.
 type FeeModel string
@@ -214,7 +234,15 @@ type Transaction struct {
 	MaxFeePerGas         *big.Int
 	MaxPriorityFeePerGas *big.Int
 	Block                BlockRef
+	// Calls is set for a batch of two or more calls. To is then the sender
+	// itself and Data an executeBatch call that carries them, which is how
+	// smart accounts run batches, so every other part of TxShield can treat
+	// a batch like any call that contains further calls.
+	Calls []Call
 }
+
+// IsBatch reports whether the transaction is a wallet batch.
+func (t *Transaction) IsBatch() bool { return len(t.Calls) > 0 }
 
 // IsContractCreation reports whether the transaction deploys a contract.
 func (t *Transaction) IsContractCreation() bool { return t.To == nil }
@@ -280,6 +308,14 @@ func ParseTransaction(r TransactionRequest, lim ParseLimits) (*Transaction, erro
 		t.From = a
 	}
 
+	if len(r.Calls) > 0 {
+		calls := parseCalls(r, lim, bad)
+		if len(errs) == 0 {
+			t.setCalls(calls)
+			r.To, r.Value, r.Data = "", "", ""
+		}
+	}
+
 	if strings.TrimSpace(r.To) != "" {
 		if a, err := ParseAddress(r.To); err != nil {
 			bad("to", "%v", err)
@@ -288,7 +324,9 @@ func ParseTransaction(r TransactionRequest, lim ParseLimits) (*Transaction, erro
 		}
 	}
 
-	t.Value = new(big.Int)
+	if t.Value == nil {
+		t.Value = new(big.Int)
+	}
 	if r.Value != "" {
 		if v, err := ParseUint256(string(r.Value)); err != nil {
 			bad("value", "%v", err)
@@ -297,18 +335,12 @@ func ParseTransaction(r TransactionRequest, lim ParseLimits) (*Transaction, erro
 		}
 	}
 
-	if d := strings.TrimSpace(r.Data); d != "" && d != "0x" {
-		if !strings.HasPrefix(d, "0x") {
-			bad("data", "must be 0x-prefixed hex")
-		} else if lim.MaxCalldataBytes > 0 && (len(d)-2)/2 > lim.MaxCalldataBytes {
-			bad("data", "exceeds maximum calldata size of %d bytes", lim.MaxCalldataBytes)
-		} else if b, err := hexutil.Decode(d); err != nil {
-			bad("data", "invalid hex: %v", err)
-		} else {
-			t.Data = b
-		}
+	if b, err := parseData(r.Data, lim.MaxCalldataBytes); err != nil {
+		bad("data", "%v", err)
+	} else if b != nil {
+		t.Data = b
 	}
-	if t.To == nil && strings.TrimSpace(r.To) == "" && len(t.Data) == 0 {
+	if t.To == nil && strings.TrimSpace(r.To) == "" && len(t.Data) == 0 && len(r.Calls) == 0 {
 		bad("to", "is required unless data contains contract creation bytecode")
 	}
 
@@ -358,6 +390,91 @@ func ParseTransaction(r TransactionRequest, lim ParseLimits) (*Transaction, erro
 		return nil, txerrors.Invalid(errs...)
 	}
 	return t, nil
+}
+
+func parseData(s string, maxBytes int) ([]byte, error) {
+	d := strings.TrimSpace(s)
+	if d == "" || d == "0x" {
+		return nil, nil
+	}
+	if !strings.HasPrefix(d, "0x") {
+		return nil, fmt.Errorf("must be 0x-prefixed hex")
+	}
+	if maxBytes > 0 && (len(d)-2)/2 > maxBytes {
+		return nil, fmt.Errorf("exceeds maximum calldata size of %d bytes", maxBytes)
+	}
+	b, err := hexutil.Decode(d)
+	if err != nil {
+		return nil, fmt.Errorf("invalid hex: %w", err)
+	}
+	return b, nil
+}
+
+func parseCalls(r TransactionRequest, lim ParseLimits, bad func(field, format string, args ...any)) []Call {
+	if strings.TrimSpace(r.To) != "" || r.Value != "" || strings.TrimSpace(r.Data) != "" {
+		bad("calls", "cannot be combined with to, value, or data")
+	}
+	if len(r.Calls) > MaxBatchCalls {
+		bad("calls", "must not contain more than %d calls", MaxBatchCalls)
+		return nil
+	}
+	out := make([]Call, 0, len(r.Calls))
+	total, sum := 0, new(big.Int)
+	for i, c := range r.Calls {
+		at := func(name string) string { return fmt.Sprintf("calls[%d].%s", i, name) }
+		call := Call{Value: new(big.Int)}
+		var err error
+		if call.To, err = ParseAddress(c.To); err != nil {
+			bad(at("to"), "%v", err)
+		}
+		if c.Value != "" {
+			if v, err := ParseUint256(string(c.Value)); err != nil {
+				bad(at("value"), "%v", err)
+			} else {
+				call.Value = v
+			}
+		}
+		if call.Data, err = parseData(c.Data, lim.MaxCalldataBytes); err != nil {
+			bad(at("data"), "%v", err)
+		}
+		total += len(call.Data)
+		sum.Add(sum, call.Value)
+		out = append(out, call)
+	}
+	if lim.MaxCalldataBytes > 0 && total > lim.MaxCalldataBytes {
+		bad("calls", "exceed the maximum calldata size of %d bytes together", lim.MaxCalldataBytes)
+	}
+	if sum.Cmp(MaxUint256) > 0 {
+		bad("calls", "send more than fits in a transaction")
+	}
+	return out
+}
+
+// setCalls makes t a batch. A batch of one is just that call.
+func (t *Transaction) setCalls(calls []Call) {
+	if len(calls) == 1 {
+		t.To, t.Value, t.Data = &calls[0].To, calls[0].Value, calls[0].Data
+		return
+	}
+	self := t.From
+	t.To, t.Data, t.Calls = &self, encodeBatch(calls), calls
+}
+
+// encodeBatch ABI-encodes executeBatch((address,uint256,bytes)[]).
+func encodeBatch(calls []Call) []byte {
+	word := func(v int) []byte { return common.LeftPadBytes(big.NewInt(int64(v)).Bytes(), 32) }
+	out := append([]byte{0x34, 0xfc, 0xd5, 0xbe}, word(32)...)
+	out = append(out, word(len(calls))...)
+	var tail []byte
+	for _, c := range calls {
+		out = append(out, word(32*len(calls)+len(tail))...)
+		tail = append(tail, common.LeftPadBytes(c.To.Bytes(), 32)...)
+		tail = append(tail, common.LeftPadBytes(c.Value.Bytes(), 32)...)
+		tail = append(tail, word(96)...)
+		tail = append(tail, word(len(c.Data))...)
+		tail = append(tail, common.RightPadBytes(c.Data, (len(c.Data)+31)/32*32)...)
+	}
+	return append(out, tail...)
 }
 
 // BlockInfo identifies a concrete block that state was read at.

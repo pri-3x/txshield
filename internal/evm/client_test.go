@@ -15,6 +15,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/pri-3x/txshield/pkg/models"
 	"github.com/pri-3x/txshield/pkg/txerrors"
@@ -363,5 +364,71 @@ func TestPublicOnlyRefusesLoopback(t *testing.T) {
 	}
 	if _, err := guarded.BlockNumber(context.Background()); err == nil || len(n.called()) != 0 {
 		t.Fatalf("guarded client reached a loopback server: err=%v calls=%v", err, n.called())
+	}
+}
+
+func TestLatestBlockCache(t *testing.T) {
+	var asked atomic.Int64
+	head := atomic.Int64{}
+	head.Store(100)
+	release := make(chan struct{})
+	n := &fakeNode{handle: func(method string, _ []json.RawMessage) (int, any, *RPCError) {
+		if method != "eth_getBlockByNumber" {
+			return 200, "0x1", nil
+		}
+		asked.Add(1)
+		<-release
+		return 200, map[string]any{"number": hexutil.Uint64(head.Load()), "hash": common.Hash{1}, "timestamp": "0x1", "gasLimit": "0x1"}, nil
+	}}
+	srv := httptest.NewServer(n)
+	defer srv.Close()
+	reg := NewRegistry(map[uint64]string{1: srv.URL}, Options{Retry: fastOpts().Retry, LatestBlockTTL: 200 * time.Millisecond})
+	c, err := reg.Client(context.Background(), 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	latest := models.BlockRef{Tag: models.BlockLatest}
+
+	// The caller that started the request gives up; the others still get it.
+	gone, cancel := context.WithCancel(context.Background())
+	first := make(chan error, 1)
+	go func() { _, err := c.ResolveBlock(gone, latest); first <- err }()
+	for asked.Load() == 0 {
+		time.Sleep(time.Millisecond)
+	}
+	var wg sync.WaitGroup
+	for range 10 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			if info, err := c.ResolveBlock(context.Background(), latest); err != nil || info.Number != 100 {
+				t.Errorf("%+v %v", info, err)
+			}
+		}()
+	}
+	cancel()
+	if <-first == nil {
+		t.Error("a cancelled caller must not wait")
+	}
+	close(release)
+	wg.Wait()
+	num := uint64(100)
+	if _, err := c.ResolveBlock(context.Background(), models.BlockRef{Number: &num}); err != nil || asked.Load() != 1 {
+		t.Fatalf("%d requests, want 1 (%v)", asked.Load(), err)
+	}
+	head.Store(101)
+	time.Sleep(220 * time.Millisecond)
+	if info, _ := c.ResolveBlock(context.Background(), latest); info.Number != 101 {
+		t.Fatalf("a stale block was served: %d", info.Number)
+	}
+	if _, err := c.ResolveBlock(context.Background(), models.BlockRef{Number: &num}); err != nil || asked.Load() != 3 {
+		t.Fatalf("another block number is never served from the cache (%d requests)", asked.Load())
+	}
+	// Development chains mine on demand.
+	devSrv := httptest.NewServer(&fakeNode{handle: func(string, []json.RawMessage) (int, any, *RPCError) { return 200, "0x7a69", nil }})
+	defer devSrv.Close()
+	dev, err := NewRegistry(map[uint64]string{31337: devSrv.URL}, Options{LatestBlockTTL: time.Minute}).Client(context.Background(), 31337)
+	if err != nil || dev.latest.ttl != 0 {
+		t.Fatalf("local chain must not be cached (err %v)", err)
 	}
 }

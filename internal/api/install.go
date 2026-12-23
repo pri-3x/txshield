@@ -6,8 +6,10 @@ import (
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/base64"
+	"log/slog"
 	"math"
 	"net/http"
+	"slices"
 	"strconv"
 	"strings"
 
@@ -20,7 +22,7 @@ import (
 // over it, so the server verifies tokens without storing them: nothing
 // about who installed the extension is recorded.
 //
-// Requests that carry an install token may only call installRoutes, are
+// Requests that carry an install token may only call installScope, are
 // rate limited per token as well as per IP, and are never persisted.
 
 const (
@@ -32,21 +34,17 @@ const (
 	installIssueRPS   = 1.0 / 720
 )
 
-// installRoutes are the operations an install token may call.
-var installRoutes = map[string]bool{
-	"POST /api/v1/analyze": true,
-	"POST /api/v1/decode":  true,
-	"GET /api/v1/info":     true,
-}
+// installScope lists the operations an install token may call.
+var installScope = []string{"POST /api/v1/analyze", "POST /api/v1/signatures/analyze", "POST /api/v1/decode", "GET /api/v1/info"}
 
 type installIssuer struct {
 	key    []byte
-	issue  *rateLimiter // per IP, for POST /api/v1/install
-	use    *rateLimiter // per token
+	issue  *limiter // per IP, for POST /api/v1/install
+	use    *limiter // per token
 	random func([]byte) (int, error)
 }
 
-func newInstallIssuer(secret string, rps float64, burst int) *installIssuer {
+func newInstallIssuer(secret string, rps float64, burst int, shared SharedLimiter, log *slog.Logger) *installIssuer {
 	key := []byte(secret)
 	if len(key) == 0 {
 		key = make([]byte, 32)
@@ -56,8 +54,8 @@ func newInstallIssuer(secret string, rps float64, burst int) *installIssuer {
 	}
 	return &installIssuer{
 		key:    key,
-		issue:  newRateLimiter(installIssueRPS, installIssueBurst),
-		use:    newRateLimiter(rps, burst),
+		issue:  newLimiter("install", installIssueRPS, installIssueBurst, shared, log),
+		use:    newLimiter("token", rps, burst, shared, log),
 		random: rand.Read,
 	}
 }
@@ -122,7 +120,7 @@ func (s *Server) handleInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, txerrors.New(txerrors.KindUnsupported, "install_tokens_disabled", "install tokens are not enabled on this server"))
 		return
 	}
-	if ok, wait := s.install.issue.allow(rateKey(clientIP(r, s.cfg.API.TrustProxyHeaders))); !ok {
+	if ok, wait := s.install.issue.take(r.Context(), rateKey(clientIP(r, s.cfg.API.TrustProxyHeaders))); !ok {
 		s.metrics.RateLimited.Inc()
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		writeError(w, r, txerrors.New(txerrors.KindRateLimited, "rate_limited", "too many install tokens requested; retry later"))
@@ -133,15 +131,9 @@ func (s *Server) handleInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, err)
 		return
 	}
-	scope := make([]string, 0, len(installRoutes))
-	for _, op := range []string{"POST /api/v1/analyze", "POST /api/v1/decode", "GET /api/v1/info"} {
-		if installRoutes[op] {
-			scope = append(scope, op)
-		}
-	}
 	w.Header().Set("Cache-Control", "no-store")
 	writeJSON(w, http.StatusCreated, InstallResponse{
-		Token: tok, Scope: scope,
+		Token: tok, Scope: installScope,
 		Note: "Analyses made with this token are never stored. The token identifies no person or device.",
 	})
 }
@@ -169,13 +161,13 @@ func authenticate(keys []string, inst *installIssuer) func(http.Handler) http.Ha
 					}})
 					return
 				}
-				if !installRoutes[r.Method+" "+r.URL.Path] {
+				if !slices.Contains(installScope, r.Method+" "+r.URL.Path) {
 					writeJSON(w, http.StatusForbidden, ErrorBody{Error: ErrorDetail{
-						Kind: txerrors.KindInvalidInput, Code: "forbidden", Message: "install tokens may only analyze transactions", RequestID: RequestIDFrom(r.Context()),
+						Kind: txerrors.KindInvalidInput, Code: "forbidden", Message: "install tokens may only analyze transactions and signatures", RequestID: RequestIDFrom(r.Context()),
 					}})
 					return
 				}
-				if ok, wait := inst.use.allow(id); !ok {
+				if ok, wait := inst.use.take(r.Context(), id); !ok {
 					w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 					writeError(w, r, txerrors.New(txerrors.KindRateLimited, "rate_limited", "too many requests; retry later"))
 					return

@@ -240,6 +240,13 @@ func (a *Anvil) run(ctx context.Context, w *anvilWorker, req interfaces.Simulati
 		return nil, err
 	}
 
+	if tx.IsBatch() {
+		if err := local.Call(ctx, nil, "anvil_setCode", tx.From, hexutil.Bytes(batchCode)); err != nil {
+			return nil, err
+		}
+		res.Notes = append(res.Notes, batchNote)
+	}
+
 	args := sendArgs{From: tx.From, To: tx.To, Data: tx.Data}
 	if tx.Value != nil && tx.Value.Sign() > 0 {
 		args.Value = (*hexutil.Big)(tx.Value)

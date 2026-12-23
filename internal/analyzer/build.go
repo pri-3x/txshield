@@ -24,11 +24,16 @@ type BuildOptions struct {
 	Inspector         interfaces.ContractInspector // optional
 	Simulator         interfaces.Simulator         // optional
 	Chains            interfaces.ChainRegistry     // optional; resolves blocks
+	Verifier          interfaces.SourceVerifier    // optional; published source code
 }
 
 // Build wires the built-in decoder, rules, scorer, and reputation sources.
 func Build(o BuildOptions) (*Analyzer, error) {
 	eng, err := rules.NewEngine(o.RuleTimeout, rules.Default(o.Rules)...)
+	if err != nil {
+		return nil, err
+	}
+	sigEng, err := rules.NewEngine(o.RuleTimeout, rules.ForSignatures(o.Rules)...)
 	if err != nil {
 		return nil, err
 	}
@@ -55,13 +60,15 @@ func Build(o BuildOptions) (*Analyzer, error) {
 		agg = reputation.NewAggregator(o.ReputationTimeout, providers...)
 	}
 	return New(Deps{
-		Decoder:       decoder.New(decoder.Builtin(), o.DecoderLimits),
-		Rules:         eng,
-		Scorer:        scorer,
-		Reputation:    agg,
-		Inspector:     o.Inspector,
-		Simulator:     o.Simulator,
-		Chains:        o.Chains,
-		EngineVersion: o.EngineVersion,
+		Decoder:        decoder.New(decoder.Builtin(), o.DecoderLimits),
+		Rules:          eng,
+		SignatureRules: sigEng,
+		Scorer:         scorer,
+		Reputation:     agg,
+		Inspector:      o.Inspector,
+		Simulator:      o.Simulator,
+		Chains:         o.Chains,
+		Verifier:       o.Verifier,
+		EngineVersion:  o.EngineVersion,
 	})
 }

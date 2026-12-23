@@ -73,7 +73,11 @@ func (r *Registry) Client(ctx context.Context, chainID uint64) (*Client, error) 
 	if c == nil {
 		dctx, cancel := context.WithTimeout(ctx, 10*time.Second)
 		defer cancel()
-		nc, err := DialUpstream(dctx, raw, r.opts)
+		opts := r.opts
+		if chainID == 31337 || chainID == 1337 {
+			opts.LatestBlockTTL = 0 // development chains mine on demand
+		}
+		nc, err := DialUpstream(dctx, raw, opts)
 		if err != nil {
 			return nil, txerrors.Wrap(err, txerrors.KindUnavailable, "rpc_dial_failed", "could not connect to the RPC endpoint")
 		}

@@ -16,13 +16,16 @@ import (
 	"github.com/pri-3x/txshield/internal/security/reputation"
 	"github.com/pri-3x/txshield/internal/simulator"
 	"github.com/pri-3x/txshield/internal/storage"
+	"github.com/pri-3x/txshield/internal/verify"
 	"github.com/pri-3x/txshield/internal/version"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 )
 
 // buildEngine wires the analysis engine from configuration. pool may be nil
-// (no persistence). The returned closer releases simulator processes.
-func buildEngine(cfg config.Config, pool *pgxpool.Pool) (*api.Engine, []interfaces.HealthChecker, func(), error) {
+// (no persistence) and so may shared (no cache shared between processes).
+// Blocklist feeds are refreshed until ctx ends. The returned closer releases
+// simulator processes.
+func buildEngine(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, shared interfaces.Cache, log *slog.Logger) (*api.Engine, []interfaces.HealthChecker, func(), error) {
 	e := &api.Engine{AllowUserRPC: cfg.Chains.AllowUserRPC, UserRPCSimTimeout: cfg.Simulation.Timeout}
 	var checks []interfaces.HealthChecker
 	closer := func() {}
@@ -36,8 +39,19 @@ func buildEngine(cfg config.Config, pool *pgxpool.Pool) (*api.Engine, []interfac
 		})
 	}
 
+	var feeds []*reputation.Feed
+	for _, f := range cfg.Security.ReputationFeeds {
+		feed, err := reputation.NewFeed(f.Name, f.URL, log)
+		if err != nil {
+			return nil, nil, closer, fmt.Errorf("reputation feed %s: %w", f.Name, err)
+		}
+		feeds = append(feeds, feed)
+		extra = append(extra, feed)
+		checks = append(checks, feed)
+	}
+
 	if len(cfg.Chains.RPCURLs) > 0 {
-		e.Chains = evm.NewRegistry(cfg.Chains.RPCURLs, evm.Options{})
+		e.Chains = evm.NewRegistry(cfg.Chains.RPCURLs, evm.Options{LatestBlockTTL: cfg.Chains.BlockCache})
 		e.Inspector = evm.NewInspector(e.Chains, 0)
 		for _, id := range e.Chains.Chains() {
 			checks = append(checks, rpcHealth{reg: e.Chains, chainID: id})
@@ -68,13 +82,33 @@ func buildEngine(cfg config.Config, pool *pgxpool.Pool) (*api.Engine, []interfac
 	if e.Chains != nil {
 		opts.Chains = e.Chains
 	}
+	if v := sourceVerifier(cfg.Security, shared); v != nil {
+		opts.Verifier = v
+	}
 	a, err := analyzer.Build(opts)
 	if err != nil {
 		closer()
 		return nil, nil, func() {}, fmt.Errorf("analysis engine: %w", err)
 	}
 	e.Analyzer = a
+	for _, f := range feeds {
+		go f.Run(ctx)
+	}
 	return e, checks, closer, nil
+}
+
+// sourceVerifier returns nil when no registry is configured.
+func sourceVerifier(c config.SecurityConfig, shared interfaces.Cache) *verify.Verifier {
+	o := verify.Options{SourcifyURL: c.SourcifyURL, EtherscanURL: c.EtherscanURL, Cache: shared}
+	for _, r := range c.SourceVerification {
+		switch r {
+		case "sourcify":
+			o.Sourcify = true
+		case "etherscan":
+			o.EtherscanKey = c.EtherscanAPIKey
+		}
+	}
+	return verify.New(o)
 }
 
 // retentionWorker purges expired analyses periodically until ctx ends.

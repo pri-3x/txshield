@@ -1,6 +1,7 @@
 # Security Rules
 
-TxShield ships 29 rules. Each has a stable ID, default severity and confidence,
+TxShield ships 38 rules: 29 judge transactions and 9 judge messages a wallet
+is asked to sign. Each has a stable ID, default severity and confidence,
 mitigation, and documented false positives. Those strings live in code
 (`Metadata()` of each rule) and are returned in every finding. This page is
 the overview. A test (`TestRuleCatalogDocumented`) fails if a rule is missing
@@ -11,13 +12,19 @@ prove malice, and the absence of findings does not prove safety.
 
 Columns: **Sev/Conf** is default severity / confidence. **Needs** lists the
 inputs a rule requires: `calldata` (always available), `chain` (RPC contract
-facts), `rep` (reputation sources), `sim` (simulation).
+facts), `rep` (reputation sources), `source` (source-code verification),
+`sim` (simulation), `message` (the signing request itself).
+
+In a batch (`calls`), rules about the target look at every call of the batch.
 
 ## Approvals (`internal/security/approvals`)
 
 Only grants that touch the **sender's** assets are judged (owner is the
 sender, or the Safe being executed). Grants made by intermediary contracts and
-revocations are listed in the report but not scored.
+revocations are listed in the report but not scored. Neither is an approval
+sent to an address without code: it has no effect, and TXS-INTERACT-005 reports
+the call. A **signed** approval is judged even then, because the signature can
+be used after a contract is created there; the report warns that it is missing.
 
 | ID | Name | Sev/Conf | Needs | Notes |
 |---|---|---|---|---|
@@ -36,7 +43,7 @@ revocations are listed in the report but not scored.
 | TXS-INTERACT-001 | Interaction with a blocklisted address | critical/high | rep | Any role (target, recipient, parameter, traced call) except spender-only (APPROVAL-005 covers that). |
 | TXS-INTERACT-002 | Interaction with a suspicious address | high/medium | rep | |
 | TXS-INTERACT-003 | Target contract has no reputation record | low/low | rep | "Requires investigation", not malicious. Not raised for plain transfers. |
-| TXS-INTERACT-004 | Unverified contract | medium/medium | chain + verification source | Silent when no verification source is configured. |
+| TXS-INTERACT-004 | Unverified contract | medium/medium | chain + source | Call targets, approval spenders, and the implementation behind a proxy. Silent when no registry covers the chain or a lookup failed. |
 | TXS-INTERACT-005 | Function call sent to an account without code | medium/high | chain | Wrong address or wrong network. |
 | TXS-INTERACT-006 | Execution reaches contracts not named in calldata | info/low | sim (trace) | Lists them. Routers legitimately call pools. |
 
@@ -60,7 +67,7 @@ and stay silent when the transaction reverts or simulation did not run.
 | TXS-PATTERN-001 | Delegatecall execution | high/high | calldata (+trace, chain) | Decoded delegatecalls (Safe `operation=1`, upgrade-and-call). In traces, a delegatecall into an address supplied in the calldata (arbitrary delegatecall) is high/medium; other delegatecalls to non-implementations are low/low. |
 | TXS-PATTERN-002 | Off-chain signature permit used | info/high | calldata | Amounts and spenders are judged by approval rules. |
 | TXS-PATTERN-003 | Batched execution | info/high | calldata | 2 or more nested calls or router commands. |
-| TXS-PATTERN-004 | Ownership change | medium/high | calldata | transfer/accept/renounce. |
+| TXS-PATTERN-004 | Ownership change | medium/high | calldata | transfer/accept/renounce, and changes to who controls a Safe multisig. Adding an owner, swapping one, and enabling a module are high. |
 | TXS-PATTERN-005 | Proxy upgrade or admin change | high/high | calldata | |
 | TXS-PATTERN-006 | Self-destruct during execution | medium/high | sim (trace) | |
 | TXS-PATTERN-007 | Flash loan | low/medium | calldata/trace | Aave, Balancer, Uniswap V3 `flash`, ERC-3156, V2 flash swaps. |
@@ -73,6 +80,27 @@ and stay silent when the transaction reverts or simulation did not run.
 | ID | Name | Sev/Conf | Needs | Notes |
 |---|---|---|---|---|
 | TXS-SIM-001 | Transaction is expected to revert | low/high | sim | Revert reason is attacker-controlled and sanitized. Infrastructure failures are never reported as reverts. |
+
+## Signatures (`internal/security/signature`)
+
+These run on `POST /api/v1/signatures/analyze`, together with the approval
+rules (a permit is an approval), TXS-INTERACT-001, -002, and -004. A Safe
+signature also gets the full analysis of the transaction it approves.
+
+| ID | Name | Sev/Conf | Needs | Notes |
+|---|---|---|---|---|
+| TXS-SIGN-001 | Signature grants a token permission | low/high | message | EIP-2612, DAI, Permit2, ERC-721 and ERC-1155 permits. The approval rules judge spender and amount. |
+| TXS-SIGN-002 | Signature moves tokens directly | medium/high | message | EIP-3009, Permit2 signature transfers. Low with a Permit2 witness (extra terms the receiving contract enforces). |
+| TXS-SIGN-003 | Order gives assets away for nothing | critical/high | message | Seaport orders, single and bulk, that pay the offerer nothing or next to nothing. |
+| TXS-SIGN-004 | Blind signature (eth_sign) | critical/high | message | high/medium when the data is readable text. |
+| TXS-SIGN-005 | Message cannot be read | medium/high | message | A hash or binary data sent through `personal_sign`. |
+| TXS-SIGN-006 | Sign-in message is for a different site | high/high | message + `origin` | EIP-4361 domain compared with the site that asks. Silent without `origin`. |
+| TXS-SIGN-007 | Signature is for another network | medium/high | message | The EIP-712 domain names another chain than the wallet's. |
+| TXS-SIGN-008 | Message can be shown differently than it is signed | high/high | message | Values that do not fit their type, undeclared or repeated fields, hidden characters. medium/medium when the mismatch is harmless. |
+| TXS-SIGN-009 | Unrecognized message that may move assets | medium/medium | message | Heuristic, from type and field names. |
+
+A message TxShield does not recognize, or cannot read, never gets high
+confidence, and its verdict says so.
 
 ## Engine guarantees (`internal/security/rules/engine.go`)
 
@@ -133,3 +161,9 @@ Resolution when sources disagree:
 3. Otherwise the most severe status wins.
 
 Overridden records still appear as evidence.
+
+`TXSHIELD_REPUTATION_FEEDS` loads lists over HTTPS and refreshes them every 6
+hours. Besides this format it reads a plain JSON array of addresses and a text
+file with one address per line. Feeds are third-party opinions: their
+`allowed` entries are ignored, and their findings are marked `external`. See
+[api.md](api.md) for the settings.

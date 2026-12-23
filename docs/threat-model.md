@@ -1,7 +1,7 @@
 # TxShield Threat Model
 
-Status: **initial (Phase 1)**. Revisited in Phase 8 against the implemented code.
-Mitigations marked *(planned)* are not implemented yet.
+Reviewed against the implemented code in Phase 8 and extended since. Mitigations
+marked *(planned)* are not implemented yet.
 
 ## 1. Assets
 
@@ -22,7 +22,7 @@ TxShield holds **no private keys** and has no signing or broadcasting code paths
  [Untrusted]                     [TxShield process]                 [Semi-trusted]
  API client / SDK / browser ──▶ API gateway ──▶ engine ──▶ Anvil fork ──▶ Upstream RPC
  Analyzed calldata & contracts                     │
- Token metadata, contract names                    └──▶ External reputation providers
+ Token metadata, contract names                    └──▶ Reputation feeds, source-code registries (if enabled)
  User-supplied RPC URL (if enabled)                         [Trusted]: operator config,
                                                             PostgreSQL, Redis
 ```
@@ -43,13 +43,13 @@ TxShield holds **no private keys** and has no signing or broadcasting code paths
 | T1 | Oversized bodies / calldata exhaust memory | `http.MaxBytesReader` body limit; calldata size limit in validation | Done (body limit, calldata limit, decoder depth/call budgets) |
 | T2 | Slowloris / long requests | `ReadHeaderTimeout`, `ReadTimeout`, `WriteTimeout`, per-request context timeout | Done |
 | T3 | SSRF via user-controlled RPC URL | Disabled by default; guard resolves DNS and rejects private/loopback/link-local/metadata ranges, re-checks on redirect and on each dial Also rejects IPv4-compatible `::/96`, SIIT, local-use NAT64, ORCHID, benchmarking, and RFC 9637 documentation ranges | Done: `internal/netguard` (https only, public IPs at DNS and connect time, no redirects); Anvil never forks user URLs |
-| T4 | RPC quota abuse by API clients | Per-client rate limiting; simulation concurrency cap; caching of immutable reads | Done: per-IP token bucket, Anvil worker pool bounds concurrent simulations, optional API keys |
+| T4 | RPC quota abuse by API clients | Per-client rate limiting; simulation concurrency cap; caching of immutable reads | Done: per-IP token bucket (shared between replicas through Redis when configured, in-process when Redis is unreachable), Anvil worker pool bounds concurrent simulations, optional API keys |
 | T5 | Contract evades detection by detecting simulation (coinbase, timestamp, gasleft, impersonation) | Pin and report the simulated block; static rules (approvals, embedded transfers, reputation) work without simulation; never present simulation as proof; simulation notes list environment differences (zero fees, block time) | Mitigated, not solvable: documented residual risk |
 | T6 | Gas bombs / giant traces in simulation | Gas cap (block limit or 30M), response size cap (64 MiB), trace frame cap (5,000) and per-frame I/O cap, log cap (2,000), per-simulation timeout with worker kill, container memory limit | Done |
 | T7 | Social engineering via token metadata ("USDC" fake token) | Identify tokens by `(chainId, address)`; rules never read symbol, name, or decimals; the symbol a contract reports is kept to letters, digits, currency signs and `.-_+` (no spaces, control, bidi, or zero-width characters), at most 16 characters; the dashboard shows it with `*` "unverified" next to the token address, and shows raw base units when no decimals are reported | Done. A spoofed symbol still displays (marked unverified); users must check the address |
 | T8 | Log injection (newlines, ANSI escapes in user input) | Structured JSON logging; `logging.Sanitize` truncates and escapes control characters | Done |
 | T9 | Report tampering in transit | TLS termination is the deployer's responsibility; documented in deployment docs | Docs (Phase 8) |
-| T10 | Privacy: linking sender addresses to analyses | Persistence optional; sender storage opt-in; retention via `expires_at` | Done: sender and calldata not stored by default (redacted from stored JSON too); hourly retention purge |
+| T10 | Privacy: linking sender addresses to analyses | Persistence optional; sender storage opt-in; retention via `expires_at`; signature checks never stored | Done: sender and calldata not stored by default (redacted from stored JSON too); hourly retention purge |
 | T11 | Untrusted script execution (e.g. Slither on hostile source) | Slither optional, subprocess with timeout, never on fetched-and-trusted input, never with network | Planned (Phase 3, optional) |
 | T12 | Accidental broadcast | Upstream clients use a read-only method allowlist enforced before network I/O; sending is only possible through `DialLocal` (loopback IPs, TxShield's own Anvil); Anvil binds 127.0.0.1 on random ports; tests assert denied methods never reach the network and that simulations leave the real chain unchanged | Done |
 | T13 | Dependency compromise | Minimal dependencies; `go.sum` pinned; CI runs `govulncheck` | govulncheck in CI: done |
@@ -66,6 +66,11 @@ TxShield holds **no private keys** and has no signing or broadcasting code paths
 | T26 | Anvil worker port takeover or crash | Anvil picks its own port (`--port 0`) and TxShield reads the bound address from its output (no check-then-use race); a worker whose process exited is restarted instead of re-forking whatever listens on its old port; `--no-cors` stops browser pages from reading Anvil responses | Done (integration-tested) |
 | T27 | Fork relay misuse by a local user who learns the token | Relay listens on 127.0.0.1 only, token is 128 random bits per upstream, refuses send/sign/admin/anvil/debug_set methods, never echoes upstream errors | Done. A local user with the token can spend RPC quota on reads while TxShield runs |
 | T28 | Unbounded caller gas sent upstream | `gas` limited to 1,000,000,000 at validation | Done |
+| T29 | A signature hands over tokens without a transaction (Permit, Permit2, marketplace orders, Safe transactions) | `/signatures/analyze` explains what the signature allows; known structures are matched by their complete EIP-712 type string, so a look-alike structure is reported as unknown instead of being given a meaning; every spender, recipient and contract named is checked against reputation; unreadable data is a finding, never "nothing found" | Done. Message formats TxShield does not know are shown, not judged |
+| T30 | Sign-in phishing: a site relays a real service's sign-in message | The domain in an EIP-4361 message is compared with the site that asks; the extension takes that site from the browser, not from the page | Done in the extension; other callers must pass `origin`, and the report warns when they do not |
+| T31 | A page changes a request after it was checked, or asks from an embedded frame | The extension passes the wallet a copy taken before the check; it runs in every frame and draws the warning on the top page with the frame's address | Done, best effort: a page built to defeat the extension can still capture the wallet first |
+| T32 | A blocklist feed is hijacked, truncated or replaced by an error page | https only, redirects checked, 1 % unreadable entries refuse the whole download, last good copy kept, "allowed" entries ignored, health check after 48 h | Done. A hijacked feed can still raise false alarms or omit an address |
+| T33 | Contract addresses disclosed to a source-code registry | Off by default; never the sender; at most 16 lookups per analysis, cached; reports list the registry used | Done; documented in the API guide |
 | T15 | Poisoned reputation data (attacker gets a malicious contract allowlisted, or a list file is malformed) | Operator allowlists override only *external* opinions, never an operator blocklist; list files with any invalid entry are rejected entirely; every record shows its source | Done |
 | T16 | Pathological input exhausts the rule engine | Per-rule timeout, panic isolation, 100 findings per rule, address cap per analysis (64), decoder budgets | Done |
 

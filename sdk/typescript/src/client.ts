@@ -15,11 +15,14 @@ import type {
   ListAnalysesQuery,
   RequestOptions,
   RiskReport,
+  SignatureInput,
+  SignatureReport,
+  SignatureResult,
   SimulateInput,
   SimulationResult,
   TransactionLookup,
 } from "./types.js";
-import { isAddress, toAnalyzeBody, toDecodeBody, toSimulateBody, validationError } from "./validate.js";
+import { isAddress, toAnalyzeBody, toDecodeBody, toSignatureBody, toSimulateBody, validationError } from "./validate.js";
 
 export interface TxShieldOptions {
   /** API base URL, e.g. "http://localhost:8080". */
@@ -93,6 +96,14 @@ export class TxShield {
   async analyze(input: AnalyzeInput, opts?: RequestOptions): Promise<AnalysisResult> {
     const report = await this.request<RiskReport>("POST", "/api/v1/analyze", toAnalyzeBody(input), opts);
     return withConvenience(report);
+  }
+
+  /**
+   * Checks a signing request (typed data, a personal message, or a sign-in)
+   * before the wallet signs it. Never stored by the server.
+   */
+  async analyzeSignature(input: SignatureInput, opts?: RequestOptions): Promise<SignatureResult> {
+    return withConvenience(await this.request<SignatureReport>("POST", "/api/v1/signatures/analyze", toSignatureBody(input), opts));
   }
 
   /** Simulation only. A revert is a successful result with `status: "reverted"`. */
@@ -295,7 +306,7 @@ function sleep(ms: number, signal: AbortSignal): Promise<void> {
   });
 }
 
-function withConvenience(report: RiskReport): AnalysisResult {
+function withConvenience<T extends RiskReport | SignatureReport>(report: T): T & Pick<AnalysisResult, "riskScore" | "riskCategory"> {
   return Object.assign(report, { riskScore: report.risk.score, riskCategory: report.risk.category });
 }
 

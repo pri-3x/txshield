@@ -23,10 +23,75 @@ type gathered struct {
 	reputation      map[common.Address][]models.ReputationRecord
 	repWarnings     []string
 	inspectFailures int
+	source          sourceLookups
 }
 
-// gather looks up reputation and contract facts for addrs in parallel.
-func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Address, block uint64) gathered {
+// sourceLookups counts source code lookups by outcome.
+type sourceLookups struct{ answered, uncovered, failed int }
+
+func (s *sourceLookups) add(o sourceLookups) {
+	s.answered += o.answered
+	s.uncovered += o.uncovered
+	s.failed += o.failed
+}
+
+// covered reports whether the registries know this chain, as far as this
+// analysis can tell.
+func (s sourceLookups) covered() bool { return s.uncovered == 0 || s.answered > 0 }
+
+// maxSourceLookups bounds how many contracts of one request are looked up.
+const maxSourceLookups = 16
+
+// sourceCandidates returns the addresses whose source code matters: what the
+// transaction calls, and what it gives token permissions to.
+func sourceCandidates(tx *models.Transaction, decoded *models.DecodedCall, grants []models.ApprovalGrant) map[common.Address]bool {
+	out := map[common.Address]bool{}
+	add := func(a common.Address) {
+		if a != (common.Address{}) && len(out) < maxSourceLookups {
+			out[a] = true
+		}
+	}
+	for _, c := range core.TopCalls(tx, decoded) {
+		add(c.To)
+	}
+	for _, g := range grants {
+		if !g.Revocation {
+			add(common.HexToAddress(g.Spender))
+		}
+	}
+	core.Walk(tx, decoded, func(f core.Frame) {
+		if f.Call.CallType == models.CallTypeCall && f.Call.Target != "" {
+			add(common.HexToAddress(f.Call.Target))
+		}
+	})
+	delete(out, tx.From)
+	return out
+}
+
+// lookUpSource sets info.Verified and the contract's name. For a proxy it is
+// the implementation that matters, because that is the code that runs.
+func (a *Analyzer) lookUpSource(ctx context.Context, chainID uint64, addr common.Address, info *models.ContractInfo) sourceLookups {
+	if a.d.Verifier == nil || !info.IsContract {
+		return sourceLookups{}
+	}
+	if info.Implementation != "" {
+		addr = common.HexToAddress(info.Implementation)
+	}
+	s, err := a.d.Verifier.Lookup(ctx, chainID, addr)
+	switch {
+	case err != nil:
+		return sourceLookups{failed: 1}
+	case s == nil:
+		return sourceLookups{uncovered: 1}
+	}
+	verified := s.Verified
+	info.Verified, info.Name = &verified, s.Name
+	return sourceLookups{answered: 1}
+}
+
+// gather looks up reputation and contract facts for addrs in parallel, and
+// the source code of the contracts among those in source.
+func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Address, block uint64, source map[common.Address]bool) gathered {
 	g := gathered{contracts: map[common.Address]*models.ContractInfo{}, reputation: map[common.Address][]models.ReputationRecord{}}
 	var wg sync.WaitGroup
 	if a.d.Reputation != nil && len(addrs) > 0 {
@@ -40,7 +105,7 @@ func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Ad
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			g.contracts, g.inspectFailures = a.inspect(ctx, chainID, addrs, block)
+			g.contracts, g.inspectFailures, g.source = a.inspect(ctx, chainID, addrs, block, source)
 		}()
 	}
 	wg.Wait()
@@ -63,12 +128,16 @@ func (g *gathered) merge(o gathered) {
 		}
 	}
 	g.inspectFailures += o.inspectFailures
+	g.source.add(o.source)
 }
 
 func (g *gathered) warnings() []string {
 	out := append([]string{}, g.repWarnings...)
 	if g.inspectFailures > 0 {
 		out = append(out, fmt.Sprintf("contract facts unavailable for %d address(es); rules that need them were skipped", g.inspectFailures))
+	}
+	if g.source.failed > 0 {
+		out = append(out, fmt.Sprintf("source code of %d contract(s) could not be looked up right now", g.source.failed))
 	}
 	return out
 }
@@ -150,32 +219,41 @@ func (c *tokenCache) put(chainID uint64, addr common.Address, v tokenMeta) {
 	c.m[tokenKey(chainID, addr)] = v
 }
 
-// fetchTokenMeta reads symbol and decimals of simulated token assets from
-// the token contracts themselves, in parallel and cached. These are
-// self-reported, can be spoofed, and are only display hints (the API schema
-// and UI label them unverified); rules never read them. Failures leave the
-// fields empty. It only reads sim, so it may run while rules evaluate.
+// fetchTokenMeta reads symbol and decimals of simulated token assets. It only
+// reads sim, so it may run while rules evaluate.
 func (a *Analyzer) fetchTokenMeta(ctx context.Context, chainID uint64, sim *models.SimulationResult) map[common.Address]tokenMeta {
-	if a.d.Chains == nil || sim == nil || (len(sim.AssetTransfers) == 0 && len(sim.BalanceChanges) == 0) {
+	if sim == nil {
+		return nil
+	}
+	refs := make([]*models.AssetRef, 0, len(sim.AssetTransfers)+len(sim.BalanceChanges))
+	for i := range sim.AssetTransfers {
+		refs = append(refs, &sim.AssetTransfers[i].Asset)
+	}
+	for i := range sim.BalanceChanges {
+		refs = append(refs, &sim.BalanceChanges[i].Asset)
+	}
+	return a.tokenMetaFor(ctx, chainID, sim.BlockNumber, refs)
+}
+
+// tokenMetaFor reads symbol and decimals from the token contracts
+// themselves, in parallel and cached. These are self-reported, can be
+// spoofed, and are only display hints (the API schema and UI label them
+// unverified); rules never read them. Failures leave the fields empty.
+func (a *Analyzer) tokenMetaFor(ctx context.Context, chainID, block uint64, refs []*models.AssetRef) map[common.Address]tokenMeta {
+	if a.d.Chains == nil {
 		return nil
 	}
 	var order []common.Address
 	seen := map[common.Address]bool{}
-	collect := func(ref models.AssetRef) {
+	for _, ref := range refs {
 		if ref.Kind == models.AssetNative || !common.IsHexAddress(ref.Address) || len(order) >= maxTokenMetadata {
-			return
+			continue
 		}
 		addr := common.HexToAddress(ref.Address)
 		if !seen[addr] {
 			seen[addr] = true
 			order = append(order, addr)
 		}
-	}
-	for _, t := range sim.AssetTransfers {
-		collect(t.Asset)
-	}
-	for _, b := range sim.BalanceChanges {
-		collect(b.Asset)
 	}
 	if len(order) == 0 {
 		return nil
@@ -197,8 +275,8 @@ func (a *Analyzer) fetchTokenMeta(ctx context.Context, chainID uint64, sim *mode
 		return out
 	}
 	var blk *big.Int
-	if sim.BlockNumber > 0 {
-		blk = new(big.Int).SetUint64(sim.BlockNumber)
+	if block > 0 {
+		blk = new(big.Int).SetUint64(block)
 	}
 	mctx, cancel := context.WithTimeout(ctx, tokenMetadataTimeout)
 	defer cancel()
@@ -235,24 +313,25 @@ func applyTokenMeta(sim *models.SimulationResult, meta map[common.Address]tokenM
 	if len(meta) == 0 {
 		return
 	}
-	apply := func(ref *models.AssetRef) {
-		if ref.Kind == models.AssetNative || !common.IsHexAddress(ref.Address) {
-			return
-		}
-		m, ok := meta[common.HexToAddress(ref.Address)]
-		if !ok {
-			return
-		}
-		ref.Symbol = m.symbol
-		// Decimals only make sense for fungible tokens.
-		if ref.Kind == models.AssetERC20 {
-			ref.Decimals = m.decimals
-		}
-	}
 	for i := range sim.AssetTransfers {
-		apply(&sim.AssetTransfers[i].Asset)
+		applyMeta(&sim.AssetTransfers[i].Asset, meta)
 	}
 	for i := range sim.BalanceChanges {
-		apply(&sim.BalanceChanges[i].Asset)
+		applyMeta(&sim.BalanceChanges[i].Asset, meta)
+	}
+}
+
+func applyMeta(ref *models.AssetRef, meta map[common.Address]tokenMeta) {
+	if ref.Kind == models.AssetNative || !common.IsHexAddress(ref.Address) {
+		return
+	}
+	m, ok := meta[common.HexToAddress(ref.Address)]
+	if !ok {
+		return
+	}
+	ref.Symbol = m.symbol
+	// Decimals only make sense for fungible tokens.
+	if ref.Kind == models.AssetERC20 {
+		ref.Decimals = m.decimals
 	}
 }

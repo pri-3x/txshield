@@ -489,10 +489,16 @@ func TestRuleCatalogDocumented(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	for _, r := range Default(Config{}) {
-		if id := r.Metadata().ID; !strings.Contains(string(doc), "| "+id+" |") {
+	ids := map[string]bool{}
+	for _, r := range append(Default(Config{}), ForSignatures(Config{})...) {
+		id := r.Metadata().ID
+		ids[id] = true
+		if !strings.Contains(string(doc), "| "+id+" |") {
 			t.Errorf("%s missing from docs/security-rules.md", id)
 		}
+	}
+	if want := fmt.Sprintf("TxShield ships %d rules", len(ids)); !strings.Contains(string(doc), want) {
+		t.Errorf("docs/security-rules.md should say %q", want)
 	}
 }
 

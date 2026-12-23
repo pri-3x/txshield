@@ -8,7 +8,7 @@ generated from the same document ([`sdk/typescript`](../sdk/typescript/README.md
 This page is the guide.
 
 TxShield never signs or broadcasts transactions, and never labels a
-transaction safe.
+transaction or message safe.
 
 ## Endpoints
 
@@ -16,6 +16,7 @@ transaction safe.
 |---|---|---|
 | POST | `/api/v1/analyze` | Full analysis: decode, reputation, contract facts, simulation, rules, risk report |
 | POST | `/api/v1/simulate` | Simulation only |
+| POST | `/api/v1/signatures/analyze` | What signing a message would allow: EIP-712 typed data and plain messages; nothing stored |
 | POST | `/api/v1/decode` | Offline calldata decoding (`data`, optional `to`, `value`, `abi`); nothing stored |
 | GET | `/api/v1/transactions/{hash}?chainId=` | Fetch a transaction from the configured RPC in `/analyze` request form; mined transactions replay on their parent block (approximation: earlier transactions in that block are not re-applied) |
 | POST | `/api/v1/approvals/analyze` | Permissions a transaction grants, the permission currently in force on-chain, approval findings scored on their own |
@@ -23,7 +24,7 @@ transaction safe.
 | GET | `/api/v1/analyses` | Stored analyses, newest first (`limit`, `offset`, `chainId`, `minScore`, `address`, `since`) |
 | GET | `/api/v1/analyses/{id}` | One stored report |
 | GET | `/api/v1/stats` | Totals, high-risk count, by category, by chain |
-| GET | `/api/v1/info` | Configured chains, simulator, rule count, reputation sources |
+| GET | `/api/v1/info` | Configured chains, simulator, rule count, reputation and source-code registries |
 | POST | `/api/v1/install` | Anonymous install token for the browser extension (only with `TXSHIELD_INSTALL_TOKENS=true`) |
 | GET | `/api/v1/openapi.json` | OpenAPI document |
 | GET | `/health`, `/livez`, `/metrics` | Readiness with dependency checks, liveness, Prometheus |
@@ -41,7 +42,7 @@ curl -s localhost:8080/api/v1/analyze -H 'Content-Type: application/json' -d '{
 ```
 
 Request fields: `chainId`, `from` (required); `to` (omit for contract
-creation); `value`, `gas`, `gasPrice` | (`maxFeePerGas`, `maxPriorityFeePerGas`)
+creation); or `calls` for a batch (below); `value`, `gas`, `gasPrice` | (`maxFeePerGas`, `maxPriorityFeePerGas`)
 as decimal strings, JSON numbers, or 0x-hex; `data` as 0x-hex; `block`
 (`latest`, `safe`, `finalized`, number, or hash); `abi` (JSON ABI of the
 target); `simulate` (default true for `/analyze`, false for
@@ -59,6 +60,57 @@ Key response fields of `/analyze`:
 - `approvals[]`, `simulation`, `balanceChanges`, `recommendations`,
   `enabledChecks`
 - `warnings`: what was not checked and why
+
+### Batches
+
+A wallet can send several calls as one request (EIP-5792 `wallet_sendCalls`).
+Pass them as `calls` instead of `to`, `value` and `data` (at most 100):
+
+```json
+{"chainId": 1, "from": "0x…", "calls": [
+  {"to": "0x…", "data": "0x095ea7b3…"},
+  {"to": "0x…", "value": "10000000000000000"}
+]}
+```
+
+The calls are simulated in order, all or nothing, as if the wallet made them
+itself. `transaction.batchSize` is the number of calls, `transaction.value` the
+total, and every rule applies to each call.
+
+## Signatures
+
+Signing a message costs no gas and shows no balance change, yet it can hand
+over tokens. `POST /api/v1/signatures/analyze` says what a signature allows:
+
+```bash
+curl -s localhost:8080/api/v1/signatures/analyze -H 'Content-Type: application/json' -d '{
+  "chainId": 1,
+  "from": "0x1111111111111111111111111111111111111111",
+  "method": "personal_sign",
+  "message": "app.example.org wants you to sign in with your Ethereum account:\n0x1111111111111111111111111111111111111111\n\nURI: https://app.example.org\nVersion: 1\nChain ID: 1\nNonce: 8f3k2l1m\nIssued At: 2026-12-22T10:00:00Z",
+  "origin": "https://other.example"
+}'
+```
+
+| Field | Meaning |
+|---|---|
+| `chainId`, `from` | The wallet's network and address |
+| `method` | `eth_signTypedData_v4`, `_v3`, `eth_signTypedData`, `personal_sign` or `eth_sign` |
+| `typedData` | The EIP-712 object (or the JSON string dApps pass), for the typed-data methods |
+| `message` | Text, or 0x-hex bytes, for `personal_sign` and `eth_sign` |
+| `origin` | Optional: the site that asks. Only compared with the domain in a sign-in message. |
+
+`signature.kind` is one of `token_permission` (Permit, Permit2),
+`token_transfer` (Permit2 `permitTransferFrom`, EIP-3009), `marketplace_order`
+(Seaport), `safe_transaction`, `sign_in` (EIP-4361), `text`,
+`unknown_typed_data` or `opaque_data`. `approvals`, `outgoing` and `incoming`
+list what the signature lets others spend, what leaves, and what comes back.
+A Safe transaction is also analyzed as the transaction it is, in
+`transaction`. Risk, findings and recommendations have the same shape as in
+`/analyze`.
+
+The message, its sender and the site are never written to the database or to
+logs.
 
 ## Errors
 
@@ -114,6 +166,10 @@ preserved for correlation.
 | `TXSHIELD_CORS_ORIGINS=https://dash.example` | Explicit browser origins; wildcards are rejected. |
 | `TXSHIELD_MAX_BODY_BYTES`, `TXSHIELD_MAX_CALLDATA_BYTES`, `TXSHIELD_REQUEST_TIMEOUT` | Request size and time bounds. |
 
+With `TXSHIELD_REDIS_URL` set, all limits are shared by every replica that uses
+the same Redis. If Redis is unreachable, each replica falls back to its own
+counters, so limits loosen but never disappear.
+
 Without API keys the API is open. Bind it to localhost (the Compose default)
 or put it behind an authenticating proxy.
 
@@ -126,12 +182,28 @@ storing anything, and it identifies no person or device.
 
 | Property | Behavior |
 |---|---|
-| Scope | `POST /api/v1/analyze`, `POST /api/v1/decode`, `GET /api/v1/info` only; anything else is 403 (history stays behind API keys) |
+| Scope | `POST /api/v1/analyze`, `POST /api/v1/signatures/analyze`, `POST /api/v1/decode`, `GET /api/v1/info` only; anything else is 403 (history stays behind API keys) |
 | Persistence | Never stored, whatever `persist` says |
 | Rate limits | `TXSHIELD_INSTALL_RATE_RPS` / `_BURST` per token (default 1 / 10), on top of the per-IP limit; issuance is limited to a burst of 5 per IP, then one per 12 minutes |
 | Secret | `TXSHIELD_INSTALL_TOKEN_SECRET` (32+ characters) keeps tokens valid across restarts and replicas; without it a random per-process secret is used and the extension silently fetches a new token after a restart (401 `invalid_install_token`) |
 
 Install tokens work whether or not API keys are configured.
+
+## Outside data sources
+
+Both are off by default, because each tells a third party something.
+
+| Setting | Effect |
+|---|---|
+| `TXSHIELD_REPUTATION_FEEDS=name=https://…,…` | Blocklists downloaded at startup and every 6 hours. The feed's operator sees only that this server downloads the list, not which addresses are looked up. A feed can add warnings but never clear an address: "allowed" entries are ignored. A failed refresh keeps the last good copy, and `/health` reports the feed once that copy is 48 hours old. |
+| `TXSHIELD_SOURCE_VERIFICATION=sourcify,etherscan` | Looks up whether contracts have published source code (`TXS-INTERACT-004`). **Sends the contract addresses of each analysis to that registry**, never the sender. Results are cached. Etherscan needs `TXSHIELD_ETHERSCAN_API_KEY`. |
+
+A feed is a TxShield list (the format of `TXSHIELD_REPUTATION_FILES`), a JSON
+array of addresses, or text with one address per line. The registries in use are listed in `sourceVerification` of `/api/v1/info` and, per report, as
+`source-code:<name>` in `enabledChecks`.
+
+`TXSHIELD_BLOCK_CACHE` (default `1s`, `0s` to `1m`) reuses the latest block
+number between requests, which saves one round trip to the RPC endpoint.
 
 ## Persistence and privacy
 
@@ -141,7 +213,7 @@ purges hourly). Defaults minimize stored data:
 
 | Setting (default) | When off |
 |---|---|
-| `TXSHIELD_STORE_SENDER=false` | The sender address is removed from columns and replaced with `[redacted-sender]` everywhere in the stored report, findings, and simulation (including padded log topics). |
+| `TXSHIELD_STORE_SENDER=false` | The sender address is removed from columns and replaced with `[redacted-sender]` everywhere in the stored report, findings, and simulation (including padded log topics). The target address is left out as well when it equals the sender (batches, transfers to oneself). |
 | `TXSHIELD_STORE_CALLDATA=false` | Raw calldata, decoded parameter values, call traces, and logs are not stored. Kept: selector, calldata hash, method names, findings, approvals, asset movements, balance changes. |
 
 `GET /api/v1/analyses/{id}` returns the stored copy, with these options
@@ -152,6 +224,8 @@ warning instead.
 
 On top of the HTTP request metrics: `txshield_analyses_total{category}`,
 `txshield_analysis_duration_seconds`,
+`txshield_signature_analyses_total{kind,category}`,
+`txshield_signature_analysis_duration_seconds`,
 `txshield_analysis_stage_duration_seconds{stage}` (decode, block, simulate,
 context, rules, tokens; context overlaps simulate),
 `txshield_simulations_total{backend,status,completeness}`,

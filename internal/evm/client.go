@@ -47,6 +47,9 @@ type Options struct {
 	// PublicOnly refuses connections to non-public IPs at dial time (SSRF
 	// protection for user-supplied endpoints).
 	PublicOnly bool
+	// LatestBlockTTL lets "latest" be answered from memory for this long
+	// (0 = always ask).
+	LatestBlockTTL time.Duration
 }
 
 // Client is a JSON-RPC client with retries, a circuit breaker, a response
@@ -57,6 +60,7 @@ type Client struct {
 	local    bool
 	retry    RetryPolicy
 	breaker  *Breaker
+	latest   latestCache
 }
 
 var _ interfaces.ChainReader = (*Client)(nil)
@@ -108,6 +112,7 @@ func dial(_ context.Context, rawURL string, o Options, local bool) (*Client, err
 	return &Client{
 		rpc: &httpRPC{url: rawURL, client: httpClient}, redacted: config.RedactURL(rawURL), local: local,
 		retry: o.Retry.withDefaults(), breaker: NewBreaker(o.BreakerThreshold, o.BreakerCooldown),
+		latest: latestCache{ttl: o.LatestBlockTTL},
 	}, nil
 }
 
@@ -304,6 +309,19 @@ type rpcHeader struct {
 
 // ResolveBlock resolves a tag, number, or hash to a concrete block.
 func (c *Client) ResolveBlock(ctx context.Context, ref models.BlockRef) (models.BlockInfo, error) {
+	switch {
+	case ref.Hash != nil || c.latest.ttl <= 0:
+	case ref.Number != nil:
+		if info, ok := c.latest.byNumber(*ref.Number); ok {
+			return info, nil
+		}
+	case ref.Tag == models.BlockLatest:
+		return c.latest.get(ctx, func(ctx context.Context) (models.BlockInfo, error) { return c.fetchBlock(ctx, ref) })
+	}
+	return c.fetchBlock(ctx, ref)
+}
+
+func (c *Client) fetchBlock(ctx context.Context, ref models.BlockRef) (models.BlockInfo, error) {
 	var h *rpcHeader
 	var err error
 	if ref.Hash != nil {

@@ -2,6 +2,7 @@ package analyzer
 
 import (
 	"fmt"
+	"math/big"
 	"strings"
 
 	"github.com/pri-3x/txshield/internal/evm"
@@ -80,6 +81,19 @@ func summarize(tx *models.Transaction, c *models.DecodedCall, block uint64) mode
 	value := ""
 	if tx.Value != nil && tx.Value.Sign() > 0 {
 		value = fmt.Sprintf(", sending %s wei", tx.Value)
+	}
+	if n := len(tx.Calls); n > 0 {
+		s.BatchSize = n
+		total := new(big.Int)
+		for _, call := range tx.Calls {
+			total.Add(total, call.Value)
+		}
+		s.Value = models.QuantityFromBig(total)
+		if total.Sign() > 0 {
+			value = fmt.Sprintf(", sending %s wei in total", total)
+		}
+		s.Description = fmt.Sprintf("Send %d calls as one batch%s", n, value)
+		return s
 	}
 	switch c.Kind {
 	case models.CallContractCreation:

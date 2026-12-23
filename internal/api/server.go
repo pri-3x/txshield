@@ -26,6 +26,8 @@ type Deps struct {
 	Checks  []interfaces.HealthChecker
 	// Engine provides analysis; nil leaves analysis endpoints returning 503.
 	Engine *Engine
+	// Limiter shares rate limit counters between processes (optional).
+	Limiter SharedLimiter
 }
 
 // Server is the HTTP API.
@@ -53,7 +55,7 @@ func New(d Deps) *Server {
 		routes:  map[string]bool{},
 	}
 	if d.Config.API.InstallTokens {
-		s.install = newInstallIssuer(d.Config.API.InstallTokenSecret, d.Config.API.InstallRateRPS, d.Config.API.InstallRateBurst)
+		s.install = newInstallIssuer(d.Config.API.InstallTokenSecret, d.Config.API.InstallRateRPS, d.Config.API.InstallRateBurst, d.Limiter, d.Logger)
 	}
 	mux := http.NewServeMux()
 	s.handle(mux, "GET", "/livez", s.handleLive)
@@ -61,6 +63,7 @@ func New(d Deps) *Server {
 	s.handle(mux, "GET", "/api/v1/info", s.handleInfo)
 	s.handle(mux, "GET", "/api/v1/openapi.json", s.handleOpenAPI)
 	s.handle(mux, "POST", "/api/v1/analyze", s.handleAnalyze)
+	s.handle(mux, "POST", "/api/v1/signatures/analyze", s.handleSignature)
 	s.handle(mux, "POST", "/api/v1/simulate", s.handleSimulate)
 	s.handle(mux, "POST", "/api/v1/approvals/analyze", s.handleApprovals)
 	s.handle(mux, "GET", "/api/v1/analyses", s.handleListAnalyses)
@@ -78,14 +81,14 @@ func New(d Deps) *Server {
 	h := instrument(d.Metrics, mux)
 	h = bodyLimit(d.Config.Limits.MaxBodyBytes)(h)
 	h = timeout(d.Config.HTTP.RequestTimeout)(h)
-	var limiter *rateLimiter
+	var perIP *limiter
 	if d.Config.API.RateLimitRPS > 0 {
-		limiter = newRateLimiter(d.Config.API.RateLimitRPS, d.Config.API.RateLimitBurst)
+		perIP = newLimiter("ip", d.Config.API.RateLimitRPS, d.Config.API.RateLimitBurst, d.Limiter, d.Logger)
 	}
 	// Rate limiting wraps authentication so floods of requests with bad or
 	// missing keys are throttled too.
 	h = authenticate(d.Config.API.APIKeys, s.install)(h)
-	h = rateLimit(limiter, d.Config.API.TrustProxyHeaders, d.Metrics)(h)
+	h = rateLimit(perIP, d.Config.API.TrustProxyHeaders, d.Metrics)(h)
 	h = cors(d.Config.API.CORSOrigins)(h)
 	h = accessLog(h)
 	h = recoverer(h)
@@ -135,6 +138,8 @@ type InfoResponse struct {
 	Simulator    string      `json:"simulator"`
 	Rules        int         `json:"rules"`
 	Reputation   []string    `json:"reputationSources"`
+	// SourceCode names the registries asked for published source code.
+	SourceCode []string `json:"sourceVerification"`
 }
 
 // ChainInfo is a configured chain.
@@ -152,6 +157,7 @@ func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 		AllowUserRPC: s.cfg.Chains.AllowUserRPC,
 		Simulator:    "none",
 		Reputation:   []string{},
+		SourceCode:   []string{},
 	}
 	if s.engine != nil {
 		resp.Persistence = s.engine.Store != nil
@@ -162,6 +168,9 @@ func (s *Server) handleInfo(w http.ResponseWriter, _ *http.Request) {
 			resp.Rules = len(s.engine.Analyzer.Rules())
 			if agg := s.engine.Analyzer.Reputation(); agg != nil {
 				resp.Reputation = agg.Sources()
+			}
+			if v := s.engine.Analyzer.SourceVerifier(); v != nil {
+				resp.SourceCode = v.Sources()
 			}
 		}
 	}

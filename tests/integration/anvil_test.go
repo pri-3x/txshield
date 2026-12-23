@@ -676,18 +676,21 @@ func TestAnvilColdStart(t *testing.T) {
 	t.Logf("cold start (process launch + fork + simulate): %s", time.Since(start))
 }
 
-// anvilWorkerArgs returns the command lines of simulation anvil processes
-// (identified by the fork relay path in their arguments).
+// anvilWorkerArgs returns the pid and command line of each simulation anvil
+// process that this test process started (identified by the fork relay path in
+// its arguments). Workers of a TxShield server running on the same machine
+// are not ours to count, or to kill.
 func anvilWorkerArgs(t *testing.T) []string {
 	t.Helper()
-	out, err := exec.CommandContext(t.Context(), "ps", "-ax", "-o", "pid=,args=").Output()
+	out, err := exec.CommandContext(t.Context(), "ps", "-ax", "-o", "ppid=,pid=,args=").Output()
 	if err != nil {
 		t.Skipf("ps unavailable: %v", err)
 	}
 	var lines []string
 	for _, l := range strings.Split(string(out), "\n") {
-		if strings.Contains(l, "anvil") && strings.Contains(l, "/fork/") {
-			lines = append(lines, strings.TrimSpace(l))
+		ppid, rest, _ := strings.Cut(strings.TrimSpace(l), " ")
+		if ppid == strconv.Itoa(os.Getpid()) && strings.Contains(rest, "anvil") && strings.Contains(rest, "/fork/") {
+			lines = append(lines, strings.TrimSpace(rest))
 		}
 	}
 	return lines

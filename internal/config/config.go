@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"net/url"
 	"os"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -30,8 +31,20 @@ type Config struct {
 // SecurityConfig configures the analysis engine.
 type SecurityConfig struct {
 	ReputationFiles   []string // JSON allow/block lists
+	ReputationFeeds   []Feed   // third-party blocklists that are downloaded
 	ScoringConfigPath string   // optional scoring weight overrides
+
+	// SourceVerification lists the registries asked whether a contract's
+	// source code is published ("sourcify", "etherscan"). Empty (default):
+	// none, so no contract address is sent anywhere.
+	SourceVerification []string
+	SourcifyURL        string // default: the public server
+	EtherscanURL       string // default: the public API
+	EtherscanAPIKey    string // secret: never logged
 }
+
+// Feed is a named blocklist URL. The URL can contain a token: never logged.
+type Feed struct{ Name, URL string }
 
 // APIConfig configures API-level protections.
 type APIConfig struct {
@@ -89,6 +102,9 @@ type ChainsConfig struct {
 	// AllowUserRPC permits API clients to supply their own RPC URL. Off by
 	// default because it creates SSRF and abuse risk.
 	AllowUserRPC bool
+	// BlockCache is how long the newest block may be reused for further
+	// requests (0 = always ask the endpoint).
+	BlockCache time.Duration
 }
 
 type StorageConfig struct {
@@ -127,7 +143,7 @@ func Defaults() Config {
 		},
 		Log:    LogConfig{Level: "info", Format: "json"},
 		Limits: LimitsConfig{MaxBodyBytes: 1 << 20, MaxCalldataBytes: 128 << 10},
-		Chains: ChainsConfig{RPCURLs: map[uint64]string{}},
+		Chains: ChainsConfig{RPCURLs: map[uint64]string{}, BlockCache: time.Second},
 		Storage: StorageConfig{
 			RetentionDays: 30,
 			MaxConns:      10,
@@ -215,6 +231,14 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	boolean("ALLOW_USER_RPC", &c.Chains.AllowUserRPC)
+	if v, ok := get("BLOCK_CACHE"); ok {
+		d, err := time.ParseDuration(v)
+		if err != nil || d < 0 || d > time.Minute {
+			errs = append(errs, fmt.Errorf("TXSHIELD_BLOCK_CACHE: must be a duration from 0s to 1m"))
+		} else {
+			c.Chains.BlockCache = d
+		}
+	}
 
 	str("DATABASE_URL", &c.Storage.DatabaseURL)
 	boolean("STORE_SENDER", &c.Storage.StoreSender)
@@ -247,7 +271,21 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 		}
 	}
 	list("REPUTATION_FILES", &c.Security.ReputationFiles)
+	var feeds []string
+	list("REPUTATION_FEEDS", &feeds)
+	for i, f := range feeds {
+		name, u, ok := strings.Cut(f, "=")
+		if name = strings.TrimSpace(name); !ok || !feedName.MatchString(name) {
+			errs = append(errs, fmt.Errorf("TXSHIELD_REPUTATION_FEEDS: entry %d must be name=https://... (name: letters, digits, dashes)", i+1))
+			continue
+		}
+		c.Security.ReputationFeeds = append(c.Security.ReputationFeeds, Feed{Name: name, URL: strings.TrimSpace(u)})
+	}
 	str("SCORING_CONFIG", &c.Security.ScoringConfigPath)
+	list("SOURCE_VERIFICATION", &c.Security.SourceVerification)
+	str("SOURCIFY_URL", &c.Security.SourcifyURL)
+	str("ETHERSCAN_URL", &c.Security.EtherscanURL)
+	str("ETHERSCAN_API_KEY", &c.Security.EtherscanAPIKey)
 	list("CORS_ORIGINS", &c.API.CORSOrigins)
 	boolean("TRUST_PROXY_HEADERS", &c.API.TrustProxyHeaders)
 	list("API_KEYS", &c.API.APIKeys)
@@ -279,6 +317,22 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	return c, errors.Join(errs...)
 }
 
+var feedName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,39}$`)
+
+// checkServiceURL accepts https URLs, and http only on this machine. Errors
+// never contain the URL.
+func checkServiceURL(raw string) error {
+	u, err := url.Parse(raw)
+	if err != nil || u.Host == "" {
+		return errors.New("must be a full URL")
+	}
+	h := u.Hostname()
+	if u.Scheme != "https" && (u.Scheme != "http" || (h != "localhost" && h != "127.0.0.1" && h != "::1")) {
+		return errors.New("must use https")
+	}
+	return nil
+}
+
 func (c *Config) validate() error {
 	var errs []error
 	switch c.Log.Level {
@@ -298,6 +352,32 @@ func (c *Config) validate() error {
 	case "anvil", "rpc-simulate", "rpc-trace", "none":
 	default:
 		errs = append(errs, fmt.Errorf("TXSHIELD_SIMULATOR: must be anvil, rpc-simulate, rpc-trace, or none"))
+	}
+	for _, r := range c.Security.SourceVerification {
+		switch {
+		case r != "sourcify" && r != "etherscan":
+			errs = append(errs, fmt.Errorf("TXSHIELD_SOURCE_VERIFICATION: must list sourcify and/or etherscan"))
+		case r == "etherscan" && c.Security.EtherscanAPIKey == "":
+			errs = append(errs, fmt.Errorf("TXSHIELD_SOURCE_VERIFICATION: etherscan needs TXSHIELD_ETHERSCAN_API_KEY"))
+		}
+	}
+	for key, v := range map[string]string{"SOURCIFY_URL": c.Security.SourcifyURL, "ETHERSCAN_URL": c.Security.EtherscanURL} {
+		if v == "" {
+			continue
+		}
+		if err := checkServiceURL(v); err != nil {
+			errs = append(errs, fmt.Errorf("TXSHIELD_%s: %w", key, err))
+		}
+	}
+	names := map[string]bool{}
+	for _, f := range c.Security.ReputationFeeds {
+		if err := checkServiceURL(f.URL); err != nil {
+			errs = append(errs, fmt.Errorf("TXSHIELD_REPUTATION_FEEDS: %s: %w", f.Name, err))
+		}
+		if names[f.Name] {
+			errs = append(errs, fmt.Errorf("TXSHIELD_REPUTATION_FEEDS: %s is listed twice", f.Name))
+		}
+		names[f.Name] = true
 	}
 	for _, k := range c.API.APIKeys {
 		if len(k) < 24 {
