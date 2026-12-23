@@ -41,7 +41,7 @@ color contrast (WCAG AA needs 4.5:1)          lowest 5.1:1, measured 2026-12-23
 | CI steps added since the last push (Redis service, extension end-to-end test) have not run on GitHub | A push. The browser path in CI (`/usr/bin/chromium`) is taken from GitHub's image documentation |
 | Feeds and source lookup were never run against a real provider | Choosing a feed; both send requests to third parties |
 | `golangci-lint` not run on this change | Not installed locally; CI runs it |
-| Development-only audit warnings: `vite` before 7.3.8, `cross-spawn` before 7.1.1 (Windows only), `parse5` before 8.1.1. The SDK and extension CI jobs fail on them until updated | Updating three packages. Production dependencies are clean |
+| Development-only audit warnings in the dashboard: `cross-spawn` before 7.1.1 (Windows only), `parse5` before 8.1.1. No CI job fails on them | Updating two packages. Production dependencies, the SDK and the extension are clean |
 | Not published: GitHub release, container images, npm, Chrome Web Store | Accounts and approval |
 
 Deliberately not done: a public 4-byte signature database (guesses would look
