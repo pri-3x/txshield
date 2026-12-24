@@ -22,7 +22,15 @@ a short notice and the wallet opens as usual.
 | `wallet_grantPermissions`, `wallet_requestExecutionPermissions` | Not analyzed. The warning lists what is asked for and says it could not be checked. |
 
 If a check fails (no server, timeout, unknown format), the warning says so and
-**Reject** stays the default. Nothing is let through silently.
+**Reject** stays the default. The same goes for a request the server could not
+fully check: a transaction it could not simulate, or a token permission whose
+addresses it could not look up, for example on a network it has no RPC endpoint
+for. The low score of such a report is not shown, because it only means that
+nothing could be seen. Nothing is let through silently.
+
+The toolbar button shows whether the server answers, which networks it is
+connected to, and from which risk level the full warning appears. The other
+settings are behind the button in its corner.
 
 Status: prototype (v0.1.0). Chrome, Edge, and Brave, version 119 or later
 (Manifest V3). Not yet published to any extension store.
@@ -79,8 +87,9 @@ working on the warning's design. The API must allow the page's origin:
 | File | Runs in | Role |
 |---|---|---|
 | `src/inpage.js` | the page's JavaScript world, before any page script | Wraps EIP-1193 providers (`window.ethereum`, EIP-6963 announced providers, and the older `send` / `sendAsync`) so the requests above wait for TxShield. The wallet gets a copy taken before the check, so a page cannot change the request afterwards. A rejection reaches the dApp as error `4001`, the standard "user rejected" code. |
-| `src/content.js` | isolated extension world | Bridges the page and the extension, and draws the warning in a closed shadow root. Runs in embedded frames too; their warnings are drawn on the top page and name the frame that asked. All text is set with `textContent`. |
+| `src/content.js` | isolated extension world | Bridges the page and the extension, and draws the warning in a closed shadow root. Runs in embedded frames too; their warnings are drawn on the top page and name the frame that asked. All text is set with `textContent`, and only in system fonts, because a page could replace a named font with one whose letters are swapped. |
 | `src/background.js` | extension service worker | Holds the settings and calls `POST /api/v1/analyze` or `/api/v1/signatures/analyze`. Pages never see the API URL or key. |
+| `src/popup.html`, `src/options.html` | the toolbar popup and the settings page | Share `src/theme.css` (the dashboard's look, with its fonts in `src/fonts`) and `src/settings.js`. |
 | `src/lib.js` | everywhere | Pure logic: request building, the warn/allow decision, and the plain-language view of a report. |
 
 ## Privacy
@@ -123,6 +132,9 @@ npm test          # unit tests against real API responses
 npm run test:e2e  # the real extension in a real browser, against its own API and chain
 npm run package   # dist/txshield-extension-<version>.zip
 ```
+
+The PNG icons in `src/icons` are drawn from the two SVG files next to them:
+`icon-small.svg` for 16 and 32 pixels, `icon.svg` for 48 and 128.
 
 `test:e2e` needs Go (or `TXSHIELD_BIN`), Foundry, and **Chromium** or
 **Chrome for Testing**; regular Chrome no longer loads unpacked extensions from

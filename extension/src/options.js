@@ -2,62 +2,68 @@
 (function () {
   "use strict";
   const lib = globalThis.TxShieldLib;
+  const store = globalThis.TxShieldSettings;
   const $ = (id) => document.getElementById(id);
-  const status = (text, cls) => {
-    $("status").textContent = text;
-    $("status").className = `status ${cls || ""}`;
-  };
+  let saved = {};
 
-  async function load() {
-    const sync = await chrome.storage.sync.get({ apiUrl: lib.DEFAULTS.apiUrl, dashboardUrl: lib.DEFAULTS.dashboardUrl, threshold: lib.DEFAULTS.threshold });
-    const local = await chrome.storage.local.get({ apiKey: "" });
-    $("apiUrl").value = sync.apiUrl;
-    $("dashboardUrl").value = sync.dashboardUrl;
-    $("threshold").value = String(sync.threshold);
-    $("apiKey").value = local.apiKey;
+  function say(id, text, bad) {
+    $(id).textContent = text;
+    $(id).className = bad ? "err" : "";
   }
 
-  function read() {
+  /** The form's values, or null after pointing at the field that is wrong. */
+  function read(where) {
     const apiUrl = lib.normalizeApiUrl($("apiUrl").value);
     const dashboardUrl = $("dashboardUrl").value.trim() ? lib.normalizeApiUrl($("dashboardUrl").value) : "";
-    if (!apiUrl) return { error: "Enter the API URL as http:// or https://, without a username or password." };
-    if (dashboardUrl === null) return { error: "Enter the dashboard URL as http:// or https://, or leave it empty." };
-    return { apiUrl, dashboardUrl, threshold: Number($("threshold").value), apiKey: $("apiKey").value.trim() };
+    $("apiUrl").setAttribute("aria-invalid", String(!apiUrl));
+    $("dashboardUrl").setAttribute("aria-invalid", String(dashboardUrl === null));
+    if (!apiUrl || dashboardUrl === null) {
+      say(where, `Enter the ${apiUrl ? "dashboard" : "server"} address as http:// or https://, without a username or password.`, true);
+      $(apiUrl ? "dashboardUrl" : "apiUrl").focus();
+      return null;
+    }
+    return { apiUrl, dashboardUrl, threshold: Number(document.querySelector('input[name="threshold"]:checked').value), apiKey: $("apiKey").value.trim() };
   }
 
-  async function ensurePermission(url) {
-    // The API host must be granted before the background worker can call it.
-    const origin = new URL(url).origin + "/*";
-    if (await chrome.permissions.contains({ origins: [origin] })) return true;
-    return chrome.permissions.request({ origins: [origin] });
+  async function connect(v) {
+    say("connection", "Looking for the server…");
+    // An address that is not saved yet gets its own token, not the saved server's.
+    let token = "";
+    const throwaway = { get: async () => token, set: async (t) => void (token = t) };
+    const res = await lib.serverInfo(v, undefined, v.apiUrl === saved.apiUrl ? store.savedToken : throwaway);
+    if (!res.ok) {
+      const why = res.status === 401 || res.status === 403 ? "The server refused the key." : res.status ? `The server answered with an error (${res.status}).` : "No TxShield server is answering at that address.";
+      return say("connection", why, true);
+    }
+    const names = store.names(res.info);
+    say("connection", names.length ? `Connected. Networks: ${names.join(", ")}.` : "Connected, but the server has no network, so it cannot fully check anything.", !names.length);
   }
 
   $("form").addEventListener("submit", async (e) => {
     e.preventDefault();
-    const v = read();
-    if (v.error) return status(v.error, "err");
-    if (!(await ensurePermission(v.apiUrl))) return status("Permission to contact the API was not granted; settings not saved.", "err");
+    const v = read("status");
+    if (!v) return;
+    if (!(await store.requestAccess(v.apiUrl))) return say("status", "Not saved: Chrome was not allowed to contact that server.", true);
     await chrome.storage.sync.set({ apiUrl: v.apiUrl, dashboardUrl: v.dashboardUrl, threshold: v.threshold });
     await chrome.storage.local.set({ apiKey: v.apiKey });
-    status("Saved.", "ok");
+    saved = v;
+    say("status", "Saved.");
+    connect(v);
   });
 
   $("test").addEventListener("click", async () => {
-    const v = read();
-    if (v.error) return status(v.error, "err");
-    if (!(await ensurePermission(v.apiUrl))) return status("Permission to contact the API was not granted.", "err");
-    status("Testing…");
-    try {
-      const headers = v.apiKey ? { Authorization: `Bearer ${v.apiKey}` } : {};
-      const res = await fetch(`${v.apiUrl}/api/v1/info`, { headers, credentials: "omit" });
-      if (!res.ok) return status(res.status === 401 ? "The API rejected the key (401)." : `The API answered HTTP ${res.status}.`, "err");
-      const info = await res.json();
-      const chains = (info.chains || []).map((c) => c.chainId).join(", ") || "none (offline analysis only)";
-      status(`Connected. Engine ${info.version}, ${info.rules} rules, simulator ${info.simulator}, chains with RPC: ${chains}.`, "ok");
-    } catch {
-      status("Could not reach the API at that URL.", "err");
-    }
+    const v = read("connection");
+    if (!v) return;
+    if (!(await store.requestAccess(v.apiUrl))) return say("connection", "Chrome was not allowed to contact that server.", true);
+    connect(v);
   });
 
-  load();
+  store.load().then(async (settings) => {
+    saved = settings;
+    for (const id of ["apiUrl", "dashboardUrl", "apiKey"]) $(id).value = settings[id];
+    const level = document.querySelector(`input[name="threshold"][value="${Number(settings.threshold)}"]`) || document.querySelector('input[name="threshold"]');
+    level.checked = true;
+    const base = lib.normalizeApiUrl(settings.apiUrl);
+    if (base && (await store.allowed(base))) connect({ ...settings, apiUrl: base });
+  });
 })();

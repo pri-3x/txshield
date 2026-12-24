@@ -1,0 +1,48 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>TxShield</title>
+<link rel="stylesheet" href="theme.css">
+<link rel="stylesheet" href="popup.css">
+</head>
+<body>
+<header>
+  <span class="brand">
+    <svg width="22" height="25" viewBox="0 0 24 27" aria-hidden="true"><path d="M12 .75 1.25 4.6v8.4c0 6.3 4.3 10.9 10.75 13.2 6.45-2.3 10.75-6.9 10.75-13.2V4.6L12 .75Z" fill="#f4f7f5"/><path d="M6.25 10.5h11.5" stroke="#07090c" stroke-width="2.4"/><path d="M6.25 15.25h6.5" stroke="#2f9c8d" stroke-width="2.4"/></svg>
+    <span><b>TX</b>SHIELD</span>
+  </span>
+  <button type="button" id="settings" class="gear" aria-label="Settings" title="Settings">
+    <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" aria-hidden="true"><path d="M4 7h9M19 7h1M4 17h1M11 17h9"/><circle cx="16" cy="7" r="3"/><circle cx="8" cy="17" r="3"/></svg>
+  </button>
+</header>
+<main>
+  <section id="state" class="state glass" role="status">
+    <h1 id="title">Looking for the server…</h1>
+    <p id="text">This takes a moment.</p>
+    <button type="button" id="fix" class="btn btn-glass" hidden></button>
+  </section>
+
+  <section id="networks" hidden>
+    <h2>Connected networks</h2>
+    <ul id="chains" class="chips"></ul>
+    <p id="elsewhere" class="hint"></p>
+  </section>
+
+  <section>
+    <h2 id="level">Warn me from this risk up</h2>
+    <div id="threshold" class="segments" role="radiogroup" aria-labelledby="level">
+      <label><input type="radio" name="threshold" value="20"><span>Moderate</span></label>
+      <label><input type="radio" name="threshold" value="40"><span>Elevated</span></label>
+      <label><input type="radio" name="threshold" value="60"><span>High</span></label>
+    </div>
+    <p class="hint">Below it you get a short notice and your wallet opens as usual.</p>
+  </section>
+
+  <a id="dashboard" class="btn btn-primary" target="_blank" rel="noopener noreferrer" hidden>Open dashboard</a>
+</main>
+<script src="lib.js"></script>
+<script src="settings.js"></script>
+<script src="popup.js"></script>
+</body>
+</html>
