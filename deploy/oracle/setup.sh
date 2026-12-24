@@ -3,9 +3,7 @@
 # Oracle Cloud Always Free Ampere instances).
 #
 #   git clone https://github.com/pri-3x/txshield.git && cd txshield
-#   deploy/oracle/setup.sh            # installs Docker, opens 80/443, writes .env
-#   nano deploy/oracle/.env           # set TXSHIELD_RPC_URLS (your Sepolia RPC URL)
-#   deploy/oracle/setup.sh            # builds and starts the stack
+#   deploy/oracle/setup.sh   # installs Docker, opens 80/443, writes .env, starts the stack
 #
 # Safe to re-run. Secrets are generated once into deploy/oracle/.env
 # (mode 600) and never printed.
@@ -31,8 +29,9 @@ if ! command -v docker >/dev/null || ! docker compose version >/dev/null 2>&1; t
 fi
 if ! id -nG "$USER" | grep -qw docker; then
   sudo usermod -aG docker "$USER"
-  say "Added $USER to the docker group. Log out and back in (or run: newgrp docker), then re-run this script."
-  exit 0
+  # The new group only counts from the next login; sg uses it right away.
+  say "Added $USER to the docker group"
+  exec sg docker -c "$(printf '%q' "$HERE/setup.sh")"
 fi
 
 # --- firewall ---------------------------------------------------------------
@@ -67,9 +66,16 @@ if [ ! -f "$ENV_FILE" ]; then
   cat >"$ENV_FILE" <<EOF
 # TxShield production settings. Keep this file private (mode 600).
 
-# Required: your Sepolia RPC endpoint (e.g. Alchemy or Infura), as chainId=url.
-# Example: TXSHIELD_RPC_URLS=11155111=https://eth-sepolia.g.alchemy.com/v2/<your-key>
-TXSHIELD_RPC_URLS=
+# The nodes that simulate transactions, as chainId=url, comma-separated. These
+# are free public ones (1 = Ethereum, 11155111 = Sepolia). Whoever runs a node
+# sees the addresses and transactions that are checked, and may limit how often
+# you ask. For your own: https://eth-mainnet.g.alchemy.com/v2/<your-key>
+TXSHIELD_RPC_URLS=1=https://ethereum-rpc.publicnode.com,11155111=https://ethereum-sepolia-rpc.publicnode.com
+
+# true: any TxShield extension may use this server without an API key. Those
+# checks are never stored and are limited per install. Keep false for yourself.
+TXSHIELD_INSTALL_TOKENS=false
+TXSHIELD_INSTALL_TOKEN_SECRET=$(rand 32)
 
 # Public hostnames (sslip.io resolves them to this VM; no domain needed).
 API_HOST=api.${dashed}.sslip.io
@@ -90,11 +96,8 @@ fi
 
 # shellcheck disable=SC1090
 set -a; . "$ENV_FILE"; set +a
-if [ -z "${TXSHIELD_RPC_URLS:-}" ]; then
-  say "Almost done. Edit $ENV_FILE and set TXSHIELD_RPC_URLS to your Sepolia RPC URL, then run this script again."
-  exit 0
-fi
-[[ "$TXSHIELD_RPC_URLS" =~ ^[0-9]+=https:// ]] || die "TXSHIELD_RPC_URLS must look like 11155111=https://..."
+[[ "${TXSHIELD_RPC_URLS:-}" =~ ^[0-9]+=https://[^,]+(,[0-9]+=https://[^,]+)*$ ]] ||
+  die "TXSHIELD_RPC_URLS in $ENV_FILE must look like 1=https://...,11155111=https://..."
 
 # --- build and start ------------------------------------------------------------
 say "Building and starting TxShield (the first build takes several minutes)"
@@ -110,6 +113,19 @@ for _ in $(seq 1 60); do
 done
 [ "${ok:-0}" = 1 ] || die "the API did not become healthy; check: docker compose -f $HERE/docker-compose.yml logs api"
 
+say "Waiting for HTTPS (certificates are issued now)"
+for _ in $(seq 1 24); do
+  if curl -fsS --max-time 5 "https://${API_HOST}/livez" >/dev/null 2>&1; then
+    public=1; break
+  fi
+  sleep 5
+done
+if [ "${public:-0}" != 1 ]; then
+  say "https://${API_HOST} does not answer yet. The usual reason: ports 80 and 443 are not open in
+    the cloud console (on Oracle: subnet, security list, ingress rules). TxShield itself is running;
+    after opening them, wait a few minutes and check with: curl https://${API_HOST}/livez"
+fi
+
 cat <<EOF
 
 TxShield is running.
@@ -117,7 +133,6 @@ TxShield is running.
   Dashboard:  https://${APP_HOST}      (user "admin"; password in $ENV_FILE)
   API:        https://${API_HOST}      (send "Authorization: Bearer <TXSHIELD_CLIENT_API_KEY>")
 
-HTTPS certificates are issued on the first request and can take a minute.
 For the browser extension: API URL https://${API_HOST}, API key = TXSHIELD_CLIENT_API_KEY,
 dashboard URL https://${APP_HOST}. Read the values with: cat $ENV_FILE
 EOF

@@ -221,3 +221,11 @@ jobs:
         run: docker build -f frontend/Dockerfile -t txshield-dashboard:ci .
       - name: Validate compose file
         run: docker compose config --quiet
+
+  hosting:
+    name: Hosting stack (ARM)
+    runs-on: ubuntu-24.04-arm # the same processor type as the Oracle server
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - run: deploy/oracle/test.sh

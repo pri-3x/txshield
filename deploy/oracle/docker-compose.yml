@@ -43,6 +43,10 @@ services:
     environment:
       TXSHIELD_HTTP_ADDR: ":8080"
       TXSHIELD_RPC_URLS: ${TXSHIELD_RPC_URLS:?set TXSHIELD_RPC_URLS in deploy/oracle/.env}
+      # A wallet is waiting for the answer: the node's own simulation takes well
+      # under a second, a fresh Anvil fork about ten. The extension gives up
+      # after eight.
+      TXSHIELD_SIMULATOR: ${TXSHIELD_SIMULATOR:-rpc-simulate}
       TXSHIELD_DATABASE_URL: postgres://txshield:${POSTGRES_PASSWORD}@postgres:5432/txshield?sslmode=disable
       TXSHIELD_API_KEYS: ${TXSHIELD_API_KEYS:?run setup.sh first}
       TXSHIELD_REPUTATION_FILES: /etc/txshield/example-blocklist.json
@@ -50,12 +54,16 @@ services:
       TXSHIELD_REPUTATION_FEEDS: ${TXSHIELD_REPUTATION_FEEDS:-}
       TXSHIELD_SOURCE_VERIFICATION: ${TXSHIELD_SOURCE_VERIFICATION:-}
       TXSHIELD_ETHERSCAN_API_KEY: ${TXSHIELD_ETHERSCAN_API_KEY:-}
+      # Anonymous access for browser extensions; see docs/api.md, "Install tokens".
+      TXSHIELD_INSTALL_TOKENS: ${TXSHIELD_INSTALL_TOKENS:-false}
+      TXSHIELD_INSTALL_TOKEN_SECRET: ${TXSHIELD_INSTALL_TOKEN_SECRET:-}
       # Behind Caddy: the client IP is the last X-Forwarded-For hop.
       TXSHIELD_TRUST_PROXY_HEADERS: "true"
-      # Simulations are the expensive part: modest per-client limits.
-      TXSHIELD_RATE_LIMIT_RPS: "1"
-      TXSHIELD_RATE_LIMIT_BURST: "10"
-      TXSHIELD_SIMULATION_MAX_CONCURRENT: "2"
+      # Per client. Everyone who uses the dashboard counts as one client, and
+      # one page of it asks four times.
+      TXSHIELD_RATE_LIMIT_RPS: "5"
+      TXSHIELD_RATE_LIMIT_BURST: "20"
+      TXSHIELD_SIMULATION_MAX_CONCURRENT: "2" # Anvil only
       TXSHIELD_RETENTION_DAYS: "14"
       TXSHIELD_LOG_LEVEL: info
     volumes:

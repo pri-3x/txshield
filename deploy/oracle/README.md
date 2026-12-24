@@ -1,20 +1,20 @@
-# Deploy TxShield on Oracle Cloud (Always Free)
+# Put TxShield online
 
-One VM runs everything: the API (with Anvil simulation), the dashboard,
-Postgres, and Caddy for automatic HTTPS. Only ports 80 and 443 are public.
-The API needs an API key, the dashboard needs a password, and `/metrics`
-and the database are not reachable from the internet.
+One Linux server runs everything: the API, the dashboard, Postgres, and Caddy
+for automatic HTTPS. Only ports 80 and 443 are public. The API needs an API
+key, the dashboard needs a password, and `/metrics` and the database are not
+reachable from the internet.
 
-Cost: Oracle's Always Free Ampere (ARM) allowance covers this (2 OCPU and
-12 GB of memory as of mid 2026; check the current limits in your account).
-Sepolia RPC: a free Alchemy or Infura plan is enough for a demo.
+The steps below use Oracle Cloud's free tier. `setup.sh` works the same on any
+Ubuntu 22.04 or 24.04 server with 4 GB of memory (ARM or x86): create one, open
+ports 80 and 443, and start at step 2.
 
-## 1. Create the VM (Oracle console)
+## 1. Create the server (Oracle console)
 
 1. Sign up at cloud.oracle.com (a card is needed for identity verification).
 2. **Compute → Instances → Create instance**
    - Image: **Canonical Ubuntu 24.04**
-   - Shape: **Ampere → VM.Standard.A1.Flex**, 2 OCPU, 12 GB memory
+   - Shape: **Ampere → VM.Standard.A1.Flex**, 2 OCPU, 4 GB memory
      ("Out of capacity" errors are common; retry later or in another
      availability domain)
    - Networking: keep "Assign a public IPv4 address" on
@@ -22,13 +22,14 @@ Sepolia RPC: a free Alchemy or Infura plan is enough for a demo.
 3. **Open ports 80 and 443**: instance → subnet → default security list →
    **Add ingress rules**: source `0.0.0.0/0`, TCP, destination ports `80,443`.
 
-## 2. Get a Sepolia RPC URL
+**Oracle can take a free server back.** The
+[free allowance](https://docs.oracle.com/en-us/iaas/Content/FreeTier/freetier_topic-Always_Free_Resources.htm)
+is 2 OCPU and 12 GB (checked December 2026), but a server counts as idle when
+processor, network and memory use all stay below 20% for 7 days. TxShield needs
+little, so do not ask for more memory than above, and use a paid server if other
+people depend on it.
 
-Create a free app at alchemy.com (or infura.io) for **Ethereum Sepolia** and
-copy its HTTPS URL, for example `https://eth-sepolia.g.alchemy.com/v2/<key>`.
-You add it on the VM yourself in step 3; it never needs to leave the VM.
-
-## 3. Install
+## 2. Install
 
 ```bash
 ssh ubuntu@<public-ip>
@@ -42,57 +43,68 @@ git clone https://github.com/pri-3x/txshield.git && cd txshield
 deploy/oracle/setup.sh
 ```
 
-The first run installs Docker and adds you to the `docker` group: log out,
-log back in, and run it again. The next run writes `deploy/oracle/.env`
-with generated secrets. Then add your RPC URL:
-
-```bash
-nano deploy/oracle/.env
-```
-
-Set `TXSHIELD_RPC_URLS=11155111=https://eth-sepolia.g.alchemy.com/v2/<key>`, save, and run
-`deploy/oracle/setup.sh` once more. It builds the images (several minutes
-the first time) and prints the URLs:
+This installs Docker, opens the server's own firewall, writes
+`deploy/oracle/.env` with generated secrets, builds the images (several minutes
+the first time) and prints the addresses:
 
 - Dashboard: `https://app.<ip-with-dashes>.sslip.io` (user `admin`)
 - API: `https://api.<ip-with-dashes>.sslip.io`
 
-The passwords and API keys are in `deploy/oracle/.env` (`cat` it on the VM).
-`sslip.io` hostnames resolve to the IP inside them, so no domain is needed.
-To use your own domain, point DNS at the VM and set `API_HOST` and
-`APP_HOST` in `.env`.
+The password and API keys are in `.env`; show them on the server with
+`cat deploy/oracle/.env`.
 
-## 4. Connect the browser extension
+`sslip.io` names resolve to the IP inside them, so no domain is needed. Many
+people share that domain, and certificates per domain are limited, so with a
+domain of your own HTTPS is more dependable: point two names at the server and
+set `API_HOST` and `APP_HOST` in `.env`, then run `setup.sh` again.
 
-Extension settings: API URL `https://api.<ip-with-dashes>.sslip.io`, API key
-`TXSHIELD_CLIENT_API_KEY` from `.env`, dashboard URL
-`https://app.<ip-with-dashes>.sslip.io`. Switch your wallet to Sepolia.
+## 3. Connect the browser extension
+
+In the extension's settings:
+
+| Setting | Value |
+|---|---|
+| Server address | `https://api.<ip-with-dashes>.sslip.io` |
+| API key | `TXSHIELD_CLIENT_API_KEY` from `.env` |
+| Dashboard address | `https://app.<ip-with-dashes>.sslip.io` |
+
+Press **Save** and allow Chrome to contact the server. It should say
+"Connected. Networks: Ethereum, Sepolia."
+
+## Settings
+
+Change `deploy/oracle/.env`, then run `deploy/oracle/setup.sh` again.
+
+| Setting | Meaning |
+|---|---|
+| `TXSHIELD_RPC_URLS` | The nodes that simulate transactions. The default is two free public ones, for Ethereum and Sepolia. Whoever runs a node sees what is checked; a node of your own (for example a free Alchemy or Infura app) is more private and has known limits. It must support `eth_simulateV1`. |
+| `TXSHIELD_INSTALL_TOKENS` | `true` lets any TxShield extension use the server without a key, which is needed before giving the extension to others. Those checks are never stored, and are limited per install and per address. |
+| `TXSHIELD_API_KEYS` | To give one person access: generate a key (`openssl rand -hex 20`) and append it, comma-separated. |
+| `TXSHIELD_SIMULATOR` | `rpc-simulate` by default. `anvil` also shows every call inside a transaction, but took about ten seconds per check, longer than the extension waits. |
 
 ## Operate
 
-```bash
-cd ~/txshield
-```
+Logs:
 
 ```bash
-docker compose -f deploy/oracle/docker-compose.yml --env-file deploy/oracle/.env logs -f api
+cd ~/txshield && docker compose -f deploy/oracle/docker-compose.yml --env-file deploy/oracle/.env logs -f api
 ```
 
 Update to the latest code:
 
 ```bash
-git pull && deploy/oracle/setup.sh
+cd ~/txshield && git pull && deploy/oracle/setup.sh
 ```
 
-Give someone API access: generate a key (`openssl rand -hex 20`), append it
-to `TXSHIELD_API_KEYS` in `.env` (comma-separated, at least 24 characters),
-and re-run `setup.sh`.
+`deploy/oracle/test.sh` builds the stack with throwaway secrets, checks it
+through HTTPS, and removes it. It needs ports 80 and 443, so run it on another
+machine, not on the live server. CI runs it on ARM.
 
 ## Limits
 
-- One small VM: simulations run two at a time; limits are 1 request per
-  second per client with bursts of 10.
+- One server: if it is down, the extension says that it could not check, and
+  asks before every request.
+- 5 requests per second per client, with bursts of 20. Everyone who uses the
+  dashboard counts as one client.
 - Analyses are kept for 14 days without sender addresses or calldata (the
-  default privacy settings).
-- Free-tier capacity and limits are Oracle's to change; idle Always Free
-  instances can be reclaimed, so log in occasionally.
+  default privacy settings). Nothing is backed up.
