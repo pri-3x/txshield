@@ -97,8 +97,7 @@ cd ~/txshield && git pull && deploy/oracle/setup.sh
 ```
 
 `deploy/oracle/test.sh` builds the stack with throwaway secrets, checks it
-through HTTPS, and removes it. It needs ports 80 and 443, so run it on another
-machine, not on the live server. CI runs it on ARM.
+through HTTPS, and removes it. CI runs it on ARM.
 
 ## Limits
 
