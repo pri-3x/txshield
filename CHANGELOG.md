@@ -52,6 +52,10 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Changed
 
+- Extension: new design in the dashboard's style. The toolbar button now opens
+  a small popup (is the server answering, which networks, from which risk to
+  warn) instead of the whole settings page, and the extension has an icon. In
+  the warning, the buttons stay in view however long it is.
 - **Dashboard redesigned**: a dark glass theme, a one-sentence verdict with the
   score as a ring, what leaves the wallet, what comes back and what can be taken
   later, and a list of every check with its outcome. There is no light theme.
@@ -63,6 +67,20 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Fixed
 
+- Extension: a transaction the server could not simulate, for example on a
+  network it has no RPC endpoint for, was let through with "No significant
+  risks detected" when its score was low. So was a signed token permission whose
+  addresses could not be looked up. The extension now stops, says what could not
+  be checked, and does not show the low score.
+- Dashboard: the report of such a request said "No significant risks detected"
+  with a low score, and that nothing new could be taken later. It now says that
+  the request could not be fully checked and why, without a score, and the
+  history lists it as unchecked.
+- Extension: **Test connection** failed on a server that uses install tokens,
+  although checks worked.
+- Extension: a website could replace the font of the warning with its own, for
+  example one with swapped letters, or hide the warning with its own styles.
+  The warning now uses system fonts only, and page styles do not reach it.
 - Sending ETH on a chain that logs native transfers (EIP-7708, such as Sepolia)
   was reported as an unknown token leaving the wallet by the `anvil` and
   `rpc-trace` simulators, so a harmless send scored 34. With `rpc-simulate`,
