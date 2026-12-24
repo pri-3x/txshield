@@ -23,6 +23,9 @@
       return state({ title: "TxShield is not set up.", text: "Choose the server that checks your requests.", off: true, fix: "Open settings", action: openSettings });
     }
     const res = await lib.serverInfo(settings, undefined, store.savedToken);
+    if (res.status === 429) {
+      return state({ title: "TxShield is not ready yet.", text: `${lib.ASKED_TOO_OFTEN} Until then, every request stops and asks you first.`, off: true, fix: "Try again", action: () => check(settings) });
+    }
     if (!res.ok) {
       const refused = res.status === 401 || res.status === 403;
       return state({

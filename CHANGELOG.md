@@ -13,6 +13,11 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **A ready-made extension for testers** (`npm run package -- --server <url>`)
+  that connects to one server without any setup, and [a guide](docs/try-it.md)
+  for people who want to try it.
+- The extension says to wait when a network asked for too many anonymous tokens,
+  instead of saying that the server refused a key.
 - **Signature checks** (`POST /api/v1/signatures/analyze`, SDK
   `analyzeSignature`): says what an EIP-712 or plain message would allow.
   Understands Permit (EIP-2612, DAI, NFT), Permit2, EIP-3009 transfers, Seaport

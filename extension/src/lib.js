@@ -198,10 +198,14 @@
     }
   }
 
+  const TOO_MANY = Symbol("too many install tokens");
+  const ASKED_TOO_OFTEN = "The server got too many requests from your network and asks you to wait. Try again in about 15 minutes.";
+
   /**
    * Returns the bearer credential: the user's API key if set, otherwise an
    * anonymous install token (fetched once from POST /api/v1/install and kept
-   * on this device). Returns "" when the server has install tokens disabled.
+   * on this device). Returns "" when the server has install tokens disabled,
+   * and TOO_MANY when it gave this network enough of them for now.
    */
   async function credential(base, settings, tokens, doFetch, signal) {
     if (settings.apiKey) return settings.apiKey;
@@ -209,7 +213,8 @@
     const saved = await tokens.get();
     if (saved && saved.startsWith(INSTALL_PREFIX)) return saved;
     const res = await doFetch(`${base}/api/v1/install`, { method: "POST", signal, credentials: "omit" });
-    if (!res.ok) return ""; // disabled (422) or rate limited: try without
+    if (res.status === 429) return TOO_MANY;
+    if (!res.ok) return ""; // disabled (422): try without
     const body = await readBody(res);
     const tok = body && typeof body.token === "string" && body.token.startsWith(INSTALL_PREFIX) ? body.token : "";
     if (tok) await tokens.set(tok);
@@ -218,7 +223,8 @@
 
   /**
    * Asks the server what it is and which networks it has. Never throws.
-   * Resolves to {ok, info} or {ok: false, status}; status 0 means no answer.
+   * Resolves to {ok, info} or {ok: false, status}; status 0 means no answer,
+   * and 429 that this network has to wait before it gets a token.
    */
   async function serverInfo(settings, fetchImpl, tokens) {
     const base = normalizeApiUrl(settings.apiUrl);
@@ -229,6 +235,7 @@
     try {
       const get = async () => {
         const bearer = await credential(base, settings, tokens, doFetch, ctrl.signal);
+        if (bearer === TOO_MANY) return { ok: false, status: 429 };
         return doFetch(`${base}/api/v1/info`, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, signal: ctrl.signal, credentials: "omit" });
       };
       let res = await get();
@@ -264,6 +271,7 @@
       let body;
       for (let attempt = 0; attempt < 2; attempt++) {
         const bearer = await credential(base, settings, tokens, doFetch, ctrl.signal);
+        if (bearer === TOO_MANY) return { ok: false, error: ASKED_TOO_OFTEN, status: 429 };
         const headers = { "Content-Type": "application/json" };
         if (bearer) headers.Authorization = `Bearer ${bearer}`;
         res = await doFetch(`${base}${path}`, { method: "POST", headers, body: JSON.stringify(request), signal: ctrl.signal, credentials: "omit" });
@@ -622,5 +630,5 @@
     };
   }
 
-  return { DEFAULTS, normalizeApiUrl, parseChainId, toApiRequest, toSignatureRequest, toBatchRequest, toCheck, reportLink, analyze, serverInfo, chainName, blindSpot, decide, viewModel, signatureViewModel, notice, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
+  return { DEFAULTS, ASKED_TOO_OFTEN, normalizeApiUrl, parseChainId, toApiRequest, toSignatureRequest, toBatchRequest, toCheck, reportLink, analyze, serverInfo, chainName, blindSpot, decide, viewModel, signatureViewModel, notice, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
 });
