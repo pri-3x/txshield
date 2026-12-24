@@ -41,8 +41,9 @@ type Feed struct {
 	c    *http.Client
 	log  *slog.Logger
 
-	cur  atomic.Pointer[feedCopy]
-	etag string // only used by the refresh goroutine
+	cur   atomic.Pointer[feedCopy]
+	etag  string        // only used by the refresh goroutine
+	tried chan struct{} // closed once Run has tried the first download
 }
 
 type feedCopy struct {
@@ -59,7 +60,7 @@ func NewFeed(name, rawURL string, log *slog.Logger) (*Feed, error) {
 	if log == nil {
 		log = slog.New(slog.DiscardHandler)
 	}
-	return &Feed{name: "feed:" + name, url: rawURL, log: log, c: &http.Client{
+	return &Feed{name: "feed:" + name, url: rawURL, log: log, tried: make(chan struct{}), c: &http.Client{
 		Timeout: feedTimeout,
 		CheckRedirect: func(r *http.Request, via []*http.Request) error {
 			if len(via) >= 5 {
@@ -115,11 +116,18 @@ func (f *Feed) Check(context.Context) error {
 	return nil
 }
 
-// Run keeps the feed fresh until ctx ends.
+// Tried is closed once Run has finished its first download, or failed to.
+func (f *Feed) Tried() <-chan struct{} { return f.tried }
+
+// Run keeps the feed fresh until ctx ends. It must be called only once.
 func (f *Feed) Run(ctx context.Context) {
-	for {
+	for first := true; ; first = false {
 		wait := feedInterval
-		if err := f.Refresh(ctx); err != nil {
+		err := f.Refresh(ctx)
+		if first {
+			close(f.tried)
+		}
+		if err != nil {
 			if ctx.Err() != nil {
 				return
 			}

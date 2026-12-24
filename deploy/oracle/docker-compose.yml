@@ -51,7 +51,7 @@ services:
       TXSHIELD_API_KEYS: ${TXSHIELD_API_KEYS:?run setup.sh first}
       TXSHIELD_REPUTATION_FILES: /etc/txshield/example-blocklist.json
       # Optional, set in deploy/oracle/.env; see docs/api.md, "Outside data sources".
-      TXSHIELD_REPUTATION_FEEDS: ${TXSHIELD_REPUTATION_FEEDS:-}
+      TXSHIELD_REPUTATION_FEEDS: ${TXSHIELD_REPUTATION_FEEDS-scamsniffer=https://raw.githubusercontent.com/scamsniffer/scam-database/main/blacklist/address.json}
       TXSHIELD_SOURCE_VERIFICATION: ${TXSHIELD_SOURCE_VERIFICATION:-}
       TXSHIELD_ETHERSCAN_API_KEY: ${TXSHIELD_ETHERSCAN_API_KEY:-}
       # Anonymous access for browser extensions; see docs/api.md, "Install tokens".

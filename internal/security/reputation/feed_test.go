@@ -104,6 +104,37 @@ func TestFeedLifecycle(t *testing.T) {
 	}
 }
 
+// The server waits for the first try, so it must end in both cases.
+func TestFeedTried(t *testing.T) {
+	for _, status := range []int{200, 503} {
+		srv := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, _ *http.Request) {
+			w.WriteHeader(status)
+			_, _ = fmt.Fprint(w, badGuy)
+		}))
+		f, err := NewFeed("test", srv.URL, nil)
+		if err != nil {
+			t.Fatal(err)
+		}
+		select {
+		case <-f.Tried():
+			t.Fatal("nothing was tried yet")
+		default:
+		}
+		ctx, cancel := context.WithCancel(context.Background())
+		go f.Run(ctx)
+		select {
+		case <-f.Tried():
+		case <-time.After(5 * time.Second):
+			t.Fatalf("HTTP %d: the first try never ended", status)
+		}
+		if loaded := f.Check(ctx) == nil; loaded != (status == 200) {
+			t.Fatalf("HTTP %d: loaded = %v", status, loaded)
+		}
+		cancel()
+		srv.Close()
+	}
+}
+
 func TestFeedURL(t *testing.T) {
 	for u, ok := range map[string]bool{
 		"https://example.org/list.txt": true, "http://localhost:9/l": true, "http://127.0.0.1/l": true,

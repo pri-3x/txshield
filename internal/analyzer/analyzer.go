@@ -185,7 +185,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 			}
 			preCh <- g
 		}()
-		g = a.gather(ctx, tx.ChainID, pre, req.BlockNumber, sourceCandidates(tx, decoded, prelim))
+		g = a.gather(ctx, tx.ChainID, pre, req.BlockNumber, sourceCandidates(tx, decoded, prelim), prelim)
 	}()
 
 	<-simDone
@@ -216,13 +216,13 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 	tm.Context = preDur
 	if extra := missing(all, pre); len(extra) > 0 {
 		t := time.Now()
-		g.merge(a.gather(ctx, tx.ChainID, extra, req.BlockNumber, nil))
+		g.merge(a.gather(ctx, tx.ChainID, extra, req.BlockNumber, nil, nil))
 		tm.Context += time.Since(t)
 	}
 
 	ac := &interfaces.AnalysisContext{
 		Tx: tx, Decoded: decoded, Simulation: sim, BlockNumber: req.BlockNumber, Now: a.d.Now(),
-		Contracts: g.contracts, Reputation: g.reputation, Deferred: req.deferred,
+		Contracts: g.contracts, Reputation: g.reputation, TokenSupply: g.supply, Deferred: req.deferred,
 	}
 	if a.d.Reputation != nil {
 		ac.ReputationSources = a.d.Reputation.Sources()

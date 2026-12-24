@@ -24,6 +24,8 @@ type gathered struct {
 	repWarnings     []string
 	inspectFailures int
 	source          sourceLookups
+	supply          map[common.Address]*big.Int
+	supplyFailures  int
 }
 
 // sourceLookups counts source code lookups by outcome.
@@ -89,9 +91,10 @@ func (a *Analyzer) lookUpSource(ctx context.Context, chainID uint64, addr common
 	return sourceLookups{answered: 1}
 }
 
-// gather looks up reputation and contract facts for addrs in parallel, and
-// the source code of the contracts among those in source.
-func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Address, block uint64, source map[common.Address]bool) gathered {
+// gather looks up reputation and contract facts for addrs in parallel, the
+// source code of the contracts among those in source, and the supply of the
+// tokens in grants.
+func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Address, block uint64, source map[common.Address]bool, grants []models.ApprovalGrant) gathered {
 	g := gathered{contracts: map[common.Address]*models.ContractInfo{}, reputation: map[common.Address][]models.ReputationRecord{}}
 	var wg sync.WaitGroup
 	if a.d.Reputation != nil && len(addrs) > 0 {
@@ -106,6 +109,13 @@ func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Ad
 		go func() {
 			defer wg.Done()
 			g.contracts, g.inspectFailures, g.source = a.inspect(ctx, chainID, addrs, block, source)
+		}()
+	}
+	if a.d.Chains != nil && len(grants) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			g.supply, g.supplyFailures = a.tokenSupply(ctx, chainID, block, grants)
 		}()
 	}
 	wg.Wait()
@@ -135,6 +145,9 @@ func (g *gathered) warnings() []string {
 	out := append([]string{}, g.repWarnings...)
 	if g.inspectFailures > 0 {
 		out = append(out, fmt.Sprintf("contract facts unavailable for %d address(es); rules that need them were skipped", g.inspectFailures))
+	}
+	if g.supplyFailures > 0 {
+		out = append(out, fmt.Sprintf("the supply of %d token(s) could not be read; an approval of more than exists may not be pointed out", g.supplyFailures))
 	}
 	if g.source.failed > 0 {
 		out = append(out, fmt.Sprintf("source code of %d contract(s) could not be looked up right now", g.source.failed))
@@ -177,6 +190,55 @@ const (
 	tokenMetadataTimeout = 3 * time.Second
 	tokenMetaConcurrency = 8
 )
+
+// tokenSupply reads the total supply of the tokens that grants give a limited
+// amount of, and counts those that could not be read. It is read at the block
+// of the analysis and not cached, because it changes.
+func (a *Analyzer) tokenSupply(ctx context.Context, chainID, block uint64, grants []models.ApprovalGrant) (map[common.Address]*big.Int, int) {
+	var tokens []common.Address
+	for _, g := range grants {
+		token := common.HexToAddress(g.Token)
+		if g.Amount == "" || g.Unlimited || g.Revocation || token == (common.Address{}) || slices.Contains(tokens, token) {
+			continue
+		}
+		if tokens = append(tokens, token); len(tokens) == maxTokenMetadata {
+			break
+		}
+	}
+	if len(tokens) == 0 {
+		return nil, 0
+	}
+	reader, err := a.d.Chains.Reader(chainID)
+	if err != nil {
+		return nil, len(tokens)
+	}
+	var blk *big.Int
+	if block > 0 {
+		blk = new(big.Int).SetUint64(block)
+	}
+	ctx, cancel := context.WithTimeout(ctx, tokenMetadataTimeout)
+	defer cancel()
+	out := make(map[common.Address]*big.Int, len(tokens))
+	failures := 0
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	for _, token := range tokens { // at most maxTokenMetadata
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			supply, err := evm.TotalSupply(ctx, reader, token, blk)
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failures++
+			} else if supply != nil {
+				out[token] = supply
+			}
+		}()
+	}
+	wg.Wait()
+	return out, failures
+}
 
 type tokenMeta struct {
 	symbol   string

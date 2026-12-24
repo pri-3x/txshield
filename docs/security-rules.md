@@ -29,7 +29,7 @@ be used after a contract is created there; the report warns that it is missing.
 | ID | Name | Sev/Conf | Needs | Notes |
 |---|---|---|---|---|
 | TXS-APPROVAL-001 | Unlimited token allowance | medium/high | calldata | ERC-20 max, increaseAllowance max, EIP-2612, DAI `allowed`, Permit2 uint160 max. Confidence medium when ERC-20 vs ERC-721 is unresolved. |
-| TXS-APPROVAL-002 | Very large token allowance | medium/medium | calldata | ≥ 2^128 base units, configurable. Low confidence if the standard is unresolved (ENS-style token IDs). |
+| TXS-APPROVAL-002 | Very large token allowance | medium/high | chain | At least the token's total supply, which has the effect of an unlimited allowance. Without a known supply: ≥ 2^128 base units (configurable), with medium confidence, or low if the standard is unresolved (ENS-style token IDs). |
 | TXS-APPROVAL-003 | Collection-wide NFT operator approval | high/high | calldata | `setApprovalForAll(op, true)`. Marketplaces need it, and so do drainers. |
 | TXS-APPROVAL-004 | Approval to an externally owned account | high/medium | chain | Spender has no code. |
 | TXS-APPROVAL-005 | Approval to a flagged spender | critical/high | rep | Suspicious gives high. Operator allowlists override external opinions. |

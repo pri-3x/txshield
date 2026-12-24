@@ -140,7 +140,7 @@ type largeRule struct{ threshold *big.Int }
 func (largeRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
 		ID: "TXS-APPROVAL-002", Name: "Very large token allowance",
-		Description:       "The allowance is not the unlimited sentinel but exceeds a very large threshold (default 2^128 base units), which is effectively unlimited for most tokens.",
+		Description:       "The allowance is not the unlimited sentinel, but it covers at least every token that exists, or a very large amount (default 2^128 base units) when the supply is not known. It is effectively unlimited.",
 		Category:          models.CategoryApproval,
 		DefaultSeverity:   models.SeverityMedium,
 		DefaultConfidence: models.ConfidenceMedium,
@@ -157,16 +157,29 @@ func (r largeRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) (
 			continue
 		}
 		amt, ok := new(big.Int).SetString(string(g.Amount), 10)
-		if !ok || amt.Cmp(r.threshold) < 0 {
+		if !ok {
+			continue
+		}
+		// An unresolved approve() may carry an NFT's ID, which says nothing
+		// next to a supply.
+		supply := ac.TokenSupply[common.HexToAddress(g.Token)]
+		coversAll := g.Kind != models.ApprovalAmbiguous && supply != nil && supply.Sign() > 0 && amt.Cmp(supply) >= 0
+		if !coversAll && amt.Cmp(r.threshold) < 0 {
 			continue
 		}
 		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
 		f.Description = fmt.Sprintf("Allowance of %s base units on token %s to %s.", g.Amount, tokenLabel(g), g.Spender)
-		f.Source = models.SourceHeuristic
-		if g.Kind == models.ApprovalAmbiguous {
-			f.Confidence = models.ConfidenceLow
-		}
 		f.Evidence = []models.Evidence{grantEvidence(g)}
+		switch {
+		case coversAll:
+			f.Confidence = models.ConfidenceHigh
+			f.Description += fmt.Sprintf(" Only %s exist, so this has the effect of an unlimited allowance.", supply)
+			f.Evidence = append(f.Evidence, core.Evidence("token_supply", fmt.Sprintf("total supply of token %s", tokenLabel(g)), models.SourceFact, map[string]string{"token": g.Token, "totalSupply": supply.String()}))
+		case g.Kind == models.ApprovalAmbiguous:
+			f.Source, f.Confidence = models.SourceHeuristic, models.ConfidenceLow
+		default:
+			f.Source = models.SourceHeuristic
+		}
 		f.Subjects = grantSubjects(g)
 		out = append(out, f)
 	}

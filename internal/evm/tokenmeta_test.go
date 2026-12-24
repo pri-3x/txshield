@@ -1,11 +1,15 @@
 package evm
 
 import (
+	"context"
+	"errors"
 	"math/big"
 	"strings"
 	"testing"
 
 	"github.com/ethereum/go-ethereum/common"
+
+	"github.com/pri-3x/txshield/pkg/models"
 )
 
 func abiString(s string) []byte {
@@ -34,5 +38,32 @@ func TestParseSymbol(t *testing.T) {
 		if got := parseSymbol(c.in); got != c.want {
 			t.Errorf("parseSymbol(%x) = %q, want %q", c.in, got, c.want)
 		}
+	}
+}
+
+type failingReader struct{ fakeReader }
+
+func (*failingReader) CallContract(context.Context, *models.Transaction, *big.Int) ([]byte, error) {
+	return nil, errors.New("connection refused")
+}
+
+func TestTotalSupply(t *testing.T) {
+	tok := common.HexToAddress("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48")
+	for name, c := range map[string]struct {
+		calls map[string][]byte
+		want  *big.Int
+	}{
+		"token":              {map[string][]byte{tok.Hex() + "|18160ddd": common.LeftPadBytes(big.NewInt(1000).Bytes(), 32)}, big.NewInt(1000)},
+		"no such function":   {nil, nil},
+		"not a number":       {map[string][]byte{tok.Hex() + "|18160ddd": {1, 2, 3}}, nil},
+		"account, not token": {map[string][]byte{tok.Hex() + "|18160ddd": {}}, nil},
+	} {
+		got, err := TotalSupply(context.Background(), &fakeReader{calls: c.calls}, tok, nil)
+		if err != nil || (got == nil) != (c.want == nil) || (got != nil && got.Cmp(c.want) != 0) {
+			t.Errorf("%s: %v, %v", name, got, err)
+		}
+	}
+	if _, err := TotalSupply(context.Background(), &failingReader{}, tok, nil); err == nil {
+		t.Error("a broken connection must not look like a token without a supply")
 	}
 }

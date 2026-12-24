@@ -12,6 +12,7 @@ cat <<BLOCK
 PORT=8080
 TXSHIELD_RPC_URLS=1=https://ethereum-rpc.publicnode.com,11155111=https://ethereum-sepolia-rpc.publicnode.com
 TXSHIELD_SIMULATOR=rpc-simulate
+TXSHIELD_REPUTATION_FEEDS=scamsniffer=https://raw.githubusercontent.com/scamsniffer/scam-database/main/blacklist/address.json
 TXSHIELD_DATABASE_URL=\${{Postgres.DATABASE_URL}}?pool_min_conns=1
 TXSHIELD_DB_MIGRATE=true
 TXSHIELD_RETENTION_DAYS=14

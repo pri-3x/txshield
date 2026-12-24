@@ -58,9 +58,9 @@ func (a *Analyzer) AnalyzeSignature(ctx context.Context, req SignatureRequest) (
 		if len(roles) > len(addrs) {
 			warnings = append(warnings, fmt.Sprintf("%d addresses involved; only the first %d were checked for reputation and contract facts", len(roles), len(addrs)))
 		}
-		g := a.gather(ctx, m.ChainID, addrs, block, sourceCandidates(tx, m.Decoded, m.Approvals))
+		g := a.gather(ctx, m.ChainID, addrs, block, sourceCandidates(tx, m.Decoded, m.Approvals), m.Approvals)
 		source = g.source
-		ac.Contracts, ac.Reputation = g.contracts, g.reputation
+		ac.Contracts, ac.Reputation, ac.TokenSupply = g.contracts, g.reputation, g.supply
 		ac.ContractsKnown = a.d.Inspector != nil && g.inspectFailures == 0
 		warnings = append(warnings, g.warnings()...)
 		if a.d.Inspector == nil {

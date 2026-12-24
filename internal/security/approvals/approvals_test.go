@@ -2,7 +2,9 @@ package approvals
 
 import (
 	"context"
+	"math"
 	"math/big"
+	"strings"
 	"testing"
 	"time"
 
@@ -163,6 +165,35 @@ func TestFalsePositive_Revocations(t *testing.T) {
 
 func TestFalsePositive_ExactAmountApproval(t *testing.T) {
 	only(t, run(t, analysis(t, token, cd(t, "approve(address,uint256)", spender, big.NewInt(1_000_000)), withStandard(token, "erc20"))))
+}
+
+// 2^64-1 USDC base units is 18 trillion USDC, far more than exist. It is not
+// the unlimited sentinel, but it has the same effect.
+func TestAllowanceOfMoreThanExists(t *testing.T) {
+	supply := big.NewInt(46_000_000_000_000_000)
+	withSupply := func(s *big.Int) func(*interfaces.AnalysisContext) {
+		return func(ac *interfaces.AnalysisContext) { ac.TokenSupply = map[common.Address]*big.Int{token: s} }
+	}
+	approve := func(amount *big.Int, mutate ...func(*interfaces.AnalysisContext)) map[string][]models.Finding {
+		return run(t, analysis(t, token, cd(t, "approve(address,uint256)", spender, amount), mutate...))
+	}
+	erc20 := withStandard(token, "erc20")
+	maxUint64 := new(big.Int).SetUint64(math.MaxUint64)
+
+	for name, amount := range map[string]*big.Int{"more than exist": maxUint64, "exactly all": supply, "above 2^128 too": new(big.Int).Lsh(big.NewInt(1), 200)} {
+		got := approve(amount, erc20, withSupply(supply))
+		only(t, got, "TXS-APPROVAL-002")
+		f := got["TXS-APPROVAL-002"][0]
+		if f.Confidence != models.ConfidenceHigh || f.Source != models.SourceFact || !strings.Contains(f.Description, "Only "+supply.String()+" exist") {
+			t.Errorf("%s: %+v", name, f)
+		}
+	}
+
+	only(t, approve(new(big.Int).Sub(supply, big.NewInt(1)), erc20, withSupply(supply))) // large, but limited
+	only(t, approve(maxUint64, erc20))                                                   // supply not known
+	only(t, approve(maxUint64, erc20, withSupply(new(big.Int))))                         // a supply of 0 says nothing
+	only(t, approve(maxUint64, withSupply(big.NewInt(10_000))))                          // could be an NFT's ID
+	only(t, approve(core.MaxUint256, erc20, withSupply(supply)), "TXS-APPROVAL-001")     // reported once, as unlimited
 }
 
 func TestVeryLargeAllowance(t *testing.T) {

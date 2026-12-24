@@ -49,10 +49,9 @@ The dashboard asks for a login: user `admin`, and the password after `admin:` in
   then says that it could not check, and asks before every request. In a local
   test the three services used about 160 MB of memory, which is about $1.60 a
   month at Railway's price. Look at the project's Usage page after a few days.
-- **Services sleep when they send nothing for 5 to 10 minutes.** The API keeps a
-  database connection open (`pool_min_conns=1`), which according to Railway keeps
-  it awake. To save usage instead, remove `?pool_min_conns=1`; the first check
-  after a quiet time can then be slow or fail.
+- **Services sleep when nobody uses them** for a while, also with an open
+  database connection. The first request wakes them, which took about 3 seconds
+  in December 2026. The extension waits up to 8.
 - 0.5 GB of memory per service and 0.5 GB for the database.
 
 ## Good to know
@@ -60,9 +59,12 @@ The dashboard asks for a login: user `admin`, and the password after `admin:` in
 - Every push to `main` deploys again.
 - Keep `TXSHIELD_SIMULATOR=rpc-simulate`: Anvil takes longer than the extension
   waits.
-- The visitor's address comes from `X-Real-IP`, which Railway sets. Railway does
-  not say what happens if a visitor sends that header, so treat the limit per
-  visitor as a courtesy, and the API key as the protection.
+- The visitor's address comes from `X-Real-IP`, which Railway sets. A visitor who
+  sent that header could not get around the limit when we tried it.
+- `TXSHIELD_REPUTATION_FEEDS` downloads
+  [ScamSniffer's list](https://github.com/scamsniffer/scam-database) of scam
+  addresses (GPL-3.0). Its addresses were last updated in February 2024, so it
+  knows older scams only. Another list can be added after a comma.
 - To let others use the extension without a key, set
   `TXSHIELD_INSTALL_TOKENS=true`. Their checks are not stored.
 - The checks go to free public Ethereum nodes, whose operator sees them. Put your
