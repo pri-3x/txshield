@@ -32,7 +32,7 @@
     const throwaway = { get: async () => token, set: async (t) => void (token = t) };
     const res = await lib.serverInfo(v, undefined, v.apiUrl === saved.apiUrl ? store.savedToken : throwaway);
     if (!res.ok) {
-      const why = res.status === 401 || res.status === 403 ? "The server refused the key." : res.status ? `The server answered with an error (${res.status}).` : "No TxShield server is answering at that address.";
+      const why = res.status === 429 ? lib.ASKED_TOO_OFTEN : res.status === 401 || res.status === 403 ? "The server refused the key." : res.status ? `The server answered with an error (${res.status}).` : "No TxShield server is answering at that address.";
       return say("connection", why, true);
     }
     const names = store.names(res.info);

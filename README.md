@@ -7,9 +7,13 @@ interactions, and returns a transparent, explainable risk report.
 
 > **Project status: complete, not yet released.** The analysis engine, fork
 > simulation, signature checks, REST API (OpenAPI 3.1), CLI, TypeScript SDK,
-> dashboard and browser extension all work end to end. Nothing has been
-> published yet. See [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md) for
-> exactly what was tested and what was not.
+> dashboard and browser extension all work end to end. Only a test version of
+> the browser extension has been published. See
+> [`DEVELOPMENT_STATUS.md`](DEVELOPMENT_STATUS.md) for exactly what was tested
+> and what was not.
+
+**[Try the browser extension](docs/try-it.md)** on Ethereum or Sepolia: no
+account, no key, about two minutes.
 
 TxShield never asks for private keys, never signs, and never broadcasts. It will
 never call a transaction "safe": its strongest positive verdict is *"No significant

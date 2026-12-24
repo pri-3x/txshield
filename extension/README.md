@@ -35,7 +35,12 @@ settings are behind the button in its corner.
 Status: prototype (v0.1.0). Chrome, Edge, and Brave, version 119 or later
 (Manifest V3). Not yet published to any extension store.
 
-## Install (developer mode)
+## Install
+
+To use the hosted test server, download the ready-made extension and follow
+[Try TxShield](../docs/try-it.md). It needs no key and no settings.
+
+To use your own server (developer mode):
 
 1. Start a TxShield API (see the repository README), or use one you trust.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load
@@ -132,6 +137,12 @@ npm test          # unit tests against real API responses
 npm run test:e2e  # the real extension in a real browser, against its own API and chain
 npm run package   # dist/txshield-extension-<version>.zip
 ```
+
+`npm run package -- --server https://your-server.example` builds
+`dist/txshield-extension.zip` for other people. It uses that server from the
+start, may contact another one only if the user allows it, and shows no
+dashboard links. The server needs
+`TXSHIELD_INSTALL_TOKENS=true`, or people need a key.
 
 The PNG icons in `src/icons` are drawn from the two SVG files next to them:
 `icon-small.svg` for 16 and 32 pixels, `icon.svg` for 48 and 128.

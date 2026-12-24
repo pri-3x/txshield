@@ -457,6 +457,16 @@ describe("serverInfo", () => {
     expect(await lib.serverInfo({ apiUrl: "javascript:alert(1)" })).toEqual({ ok: false, status: 0 });
   });
 
+  it("says to wait, not that a key is wrong, when the network got too many tokens", async () => {
+    const asked = [];
+    const doFetch = async (url) => (asked.push(url), url.endsWith("/install") ? answer(429, {}) : answer(401, {}));
+    expect(await lib.serverInfo(settings, doFetch, memory())).toEqual({ ok: false, status: 429 });
+    expect(await lib.analyze(settings, { chainId: 1 }, doFetch, memory())).toEqual({ ok: false, status: 429, error: lib.ASKED_TOO_OFTEN });
+    expect(asked.every((url) => url.endsWith("/install"))).toBe(true);
+    // A key of their own does not depend on it.
+    expect(await lib.serverInfo({ ...settings, apiKey: "k" }, async () => answer(200, INFO), memory())).toEqual({ ok: true, info: INFO });
+  });
+
   it("does not take another program's answer for a TxShield server", async () => {
     expect(await lib.serverInfo(settings, async () => answer(200, "<html>"), memory())).toEqual({ ok: false, status: 0 });
   });
