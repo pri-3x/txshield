@@ -3,6 +3,7 @@ import type { AnalysisSummary } from "@txshield/sdk";
 import { AREAS } from "@/lib/checks";
 import { chainName, shortHex, timeAgo } from "@/lib/format";
 import { CATEGORY, TONE } from "@/lib/risk";
+import { isUnseen } from "@/lib/summary";
 import { describe } from "./AnalysesList";
 import { Icon, Logo } from "./icons";
 import { ScoreRing } from "./ScoreRing";
@@ -31,7 +32,7 @@ export function GlassStack({ items }: { items: AnalysisSummary[] }) {
             <span className="flex items-center gap-3 text-[13px] text-ink-2">
               <Logo />
               <span className="flex-1 font-semibold text-ink">
-                {CATEGORY[a.category].label} {a.score}
+                {isUnseen(a) ? "Unchecked" : `${CATEGORY[a.category].label} ${a.score}`}
               </span>
               {timeAgo(a.analyzedAt)}
             </span>
@@ -50,7 +51,7 @@ export function GlassStack({ items }: { items: AnalysisSummary[] }) {
         );
       })}
       <span className={`disc float ${TONE[first.category].scope}`}>
-        <ScoreRing score={first.score} category={first.category} size="md" />
+        <ScoreRing score={isUnseen(first) ? null : first.score} category={first.category} size="md" />
       </span>
     </div>
   );
