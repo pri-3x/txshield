@@ -163,6 +163,7 @@ preserved for correlation.
 | `TXSHIELD_API_KEYS=k1,k2` | Requires `Authorization: Bearer <key>` on `/api/` routes (except `openapi.json`). Keys must be at least 24 characters, are stored as SHA-256 digests, and are compared in constant time. |
 | `TXSHIELD_RATE_LIMIT_RPS` / `_BURST` | Token bucket per client IP on `/api/` routes (default 5 rps, burst 20; RPS 0 disables). |
 | `TXSHIELD_TRUST_PROXY_HEADERS=true` | Use the last `X-Forwarded-For` entry as the client IP (only behind a proxy that sets it). |
+| `TXSHIELD_CLIENT_IP_HEADER` | Use this header as the client IP instead, for example `X-Real-IP`. Only behind a proxy that overwrites it: a client that can set it can avoid the per-IP limit. |
 | `TXSHIELD_CORS_ORIGINS=https://dash.example` | Explicit browser origins; wildcards are rejected. |
 | `TXSHIELD_MAX_BODY_BYTES`, `TXSHIELD_MAX_CALLDATA_BYTES`, `TXSHIELD_REQUEST_TIMEOUT` | Request size and time bounds. |
 

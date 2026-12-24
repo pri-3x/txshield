@@ -120,6 +120,7 @@ All configuration comes from `TXSHIELD_*` environment variables; see
 | `TXSHIELD_HTTP_ADDR` | `127.0.0.1:8080` | Listen address. Loopback by default; the Docker image sets `:8080`. |
 | `TXSHIELD_RPC_URLS` | — | `chainId=url` pairs, comma-separated. Operator-trusted; redacted in logs; never returned by the API. |
 | `TXSHIELD_DATABASE_URL` | — | Enables persistence. Empty means stateless. |
+| `TXSHIELD_DB_MIGRATE` | `false` | Create or upgrade the tables at startup, instead of with the `migrate` container. |
 | `TXSHIELD_REDIS_URL` | — | Optional cache; also shares rate limits between replicas. |
 | `TXSHIELD_ALLOW_USER_RPC` | `false` | Whether API clients may supply RPC URLs (https only, SSRF-guarded, rpc-trace simulation only). |
 | `TXSHIELD_SIMULATOR` | `anvil` | `anvil`, `rpc-simulate` (`eth_simulateV1`, fastest, works on public RPCs), `rpc-trace`, or `none`. |
@@ -148,6 +149,9 @@ nothing."). It uses a TxShield API you configure.
 (Oracle Cloud Always Free works) with automatic HTTPS, API keys, and a
 dashboard password.
 
+[`deploy/railway/`](deploy/railway/README.md) runs it on Railway's free plan:
+no server and no card, but it is smaller and may sleep.
+
 ## Exposing TxShield beyond localhost
 
 Everything binds to `127.0.0.1` by default. Before exposing it:
@@ -155,12 +159,14 @@ Everything binds to `127.0.0.1` by default. Before exposing it:
 1. **API:** set `TXSHIELD_API_KEYS` (or put an authenticating reverse proxy in
    front), terminate TLS at the proxy, and set
    `TXSHIELD_TRUST_PROXY_HEADERS=true` only if that proxy sets
-   `X-Forwarded-For`. Add a global rate limit at the proxy: TxShield's limit is
+   `X-Forwarded-For` (or name the header it uses in
+   `TXSHIELD_CLIENT_IP_HEADER`). Add a global rate limit at the proxy: TxShield's limit is
    per client (IPv6 per /64).
 2. **Dashboard:** it calls the API with its own key, so anyone who can reach
    it can run analyses and read history. Set `TXSHIELD_DASHBOARD_BASIC_AUTH`
    or use an auth proxy, and serve it over HTTPS.
-3. Do not route `/metrics` or `/health` through a public proxy.
+3. Do not route `/metrics` or `/health` through a public proxy. Where every path
+   is public, set `TXSHIELD_METRICS_PATH=off`.
 4. Keep `TXSHIELD_ALLOW_USER_RPC=false` unless callers must bring their own
    endpoints.
 

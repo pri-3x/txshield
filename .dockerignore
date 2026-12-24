@@ -1,11 +1,14 @@
+# For both images: a host such as Railway reads only this file, not
+# frontend/Dockerfile.dockerignore.
 .git
 bin
-.env
+**/.env
 coverage.out
-node_modules
-frontend
+**/node_modules
+**/.next
+**/dist
+**/coverage
 contracts/out
 contracts/cache
-sdk
 docs
 **/*_test.go

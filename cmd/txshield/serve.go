@@ -21,6 +21,7 @@ import (
 	"github.com/pri-3x/txshield/internal/metrics"
 	"github.com/pri-3x/txshield/internal/storage"
 	"github.com/pri-3x/txshield/internal/version"
+	"github.com/pri-3x/txshield/migrations"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 )
 
@@ -64,6 +65,16 @@ func runServe(ctx context.Context, args []string, stdout, stderr io.Writer) int 
 	return ExitOK
 }
 
+// migrateDatabase waits for the database and brings its schema up to date.
+func migrateDatabase(ctx context.Context, pool *pgxpool.Pool, log *slog.Logger) error {
+	ctx, cancel := context.WithTimeout(ctx, 90*time.Second)
+	defer cancel()
+	if err := storage.WaitReady(ctx, pool); err != nil {
+		return err
+	}
+	return storage.Migrate(ctx, pool, migrations.Up, log)
+}
+
 // serve wires dependencies (constructor injection, no globals) and runs the
 // HTTP server until ctx is cancelled, then shuts down gracefully.
 func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
@@ -80,6 +91,12 @@ func serve(ctx context.Context, cfg config.Config, log *slog.Logger) error {
 		}
 		closers = append(closers, pool.Close)
 		checks = append(checks, storage.PostgresHealth{Pool: pool})
+		if cfg.Storage.Migrate {
+			if err := migrateDatabase(ctx, pool, log); err != nil {
+				pool.Close()
+				return err
+			}
+		}
 		pingCtx, cancel := context.WithTimeout(ctx, 5*time.Second)
 		if err := pool.Ping(pingCtx); err != nil {
 			// Not fatal: /health reports it and orchestrators can restart us.

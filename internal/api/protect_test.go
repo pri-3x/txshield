@@ -71,15 +71,39 @@ func TestClientIP(t *testing.T) {
 	r := httptest.NewRequestWithContext(t.Context(), "GET", "/", nil)
 	r.RemoteAddr = "203.0.113.9:4444"
 	r.Header.Set("X-Forwarded-For", "1.2.3.4, 198.51.100.7")
-	if got := clientIP(r, false); got != "203.0.113.9" {
+	if got := clientIP(r, config.APIConfig{}); got != "203.0.113.9" {
 		t.Fatalf("untrusted proxy headers must be ignored: %s", got)
 	}
-	if got := clientIP(r, true); got != "198.51.100.7" {
+	proxied := config.APIConfig{TrustProxyHeaders: true}
+	if got := clientIP(r, proxied); got != "198.51.100.7" {
 		t.Fatalf("trusted proxy: want last hop, got %s", got)
 	}
 	r.Header.Set("X-Forwarded-For", "garbage")
-	if got := clientIP(r, true); got != "203.0.113.9" {
+	if got := clientIP(r, proxied); got != "203.0.113.9" {
 		t.Fatalf("invalid XFF must fall back: %s", got)
+	}
+
+	// A named header wins, and X-Forwarded-For is then never used.
+	named := config.APIConfig{TrustProxyHeaders: true, ClientIPHeader: "X-Real-IP"}
+	r.Header.Set("X-Forwarded-For", "198.51.100.7")
+	if got := clientIP(r, named); got != "203.0.113.9" {
+		t.Fatalf("missing header must fall back to the connection: %s", got)
+	}
+	r.Header.Set("X-Real-IP", "192.0.2.44")
+	if got := clientIP(r, named); got != "192.0.2.44" {
+		t.Fatalf("named header: got %s", got)
+	}
+	if got := clientIP(r, config.APIConfig{}); got != "203.0.113.9" {
+		t.Fatalf("the header must be ignored unless it is named: %s", got)
+	}
+}
+
+func TestMetricsOff(t *testing.T) {
+	s := newTestServer(t, func(c *config.Config) { c.MetricsPath = config.MetricsOff })
+	for _, path := range []string{"/metrics", "/off", "/"} {
+		if code := do(t, s, "GET", path, nil, nil).Code; code != 404 {
+			t.Errorf("%s: got %d, want 404", path, code)
+		}
 	}
 }
 

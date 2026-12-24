@@ -1,5 +1,5 @@
-# Dockerfile-specific ignore (BuildKit): the root .dockerignore excludes
-# sdk/ and frontend/ for the API image.
+# Dockerfile-specific ignore (BuildKit). Builders that do not know it use the
+# root .dockerignore, which must keep sdk/ and frontend/.
 **/node_modules
 **/.next
 **/dist

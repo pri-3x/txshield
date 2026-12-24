@@ -16,6 +16,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/pri-3x/txshield/internal/config"
 	"github.com/pri-3x/txshield/internal/metrics"
 	"github.com/pri-3x/txshield/pkg/txerrors"
 )
@@ -23,8 +24,13 @@ import (
 // clientIP returns the caller's IP. X-Forwarded-For is honored only when the
 // operator states that a trusted reverse proxy sets it; then its last entry
 // (appended by that proxy) is used, since earlier entries are client-supplied.
-func clientIP(r *http.Request, trustProxy bool) string {
-	if trustProxy {
+// A proxy that sets a header with only the client's IP can be named instead.
+func clientIP(r *http.Request, cfg config.APIConfig) string {
+	if cfg.ClientIPHeader != "" {
+		if ip, err := netip.ParseAddr(strings.TrimSpace(r.Header.Get(cfg.ClientIPHeader))); err == nil {
+			return ip.Unmap().String()
+		}
+	} else if cfg.TrustProxyHeaders {
 		if xff := r.Header.Get("X-Forwarded-For"); xff != "" {
 			parts := strings.Split(xff, ",")
 			if ip, err := netip.ParseAddr(strings.TrimSpace(parts[len(parts)-1])); err == nil {
@@ -170,14 +176,14 @@ func (l *limiter) take(ctx context.Context, key string) (bool, time.Duration) {
 
 // rateLimit applies the limiter to /api/ routes only; health and metrics
 // stay reachable for orchestrators and scrapers.
-func rateLimit(l *limiter, trustProxy bool, m *metrics.Metrics) func(http.Handler) http.Handler {
+func rateLimit(l *limiter, cfg config.APIConfig, m *metrics.Metrics) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			if l == nil || !strings.HasPrefix(r.URL.Path, "/api/") || r.Method == http.MethodOptions {
 				next.ServeHTTP(w, r)
 				return
 			}
-			ok, wait := l.take(r.Context(), rateKey(clientIP(r, trustProxy)))
+			ok, wait := l.take(r.Context(), rateKey(clientIP(r, cfg)))
 			if !ok {
 				m.RateLimited.Inc()
 				w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
