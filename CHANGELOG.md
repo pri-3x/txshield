@@ -52,6 +52,12 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Changed
 
+- **Putting TxShield online** (`deploy/oracle/`): `setup.sh` runs once from
+  start to finish, without logging in again or finding a node first. The server
+  uses the fast simulator (Anvil takes longer than the extension waits), checks
+  Ethereum as well as Sepolia, allows the dashboard more than one request per
+  second, and can accept extensions without a key. CI builds and checks the
+  whole stack on ARM.
 - Extension: new design in the dashboard's style. The toolbar button now opens
   a small popup (is the server answering, which networks, from which risk to
   warn) instead of the whole settings page, and the extension has an icon. In
