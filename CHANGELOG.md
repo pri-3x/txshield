@@ -13,6 +13,11 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **An approval of at least a token's total supply** counts as unlimited
+  (`TXS-APPROVAL-002`). Before, 2^64-1 base units of USDC, 18 trillion USDC, scored
+  0 because it is not the exact maximum.
+- The hosting setups use ScamSniffer's list of scam addresses, and the server
+  waits up to 3 seconds for its lists before it starts to answer.
 - **A ready-made extension for testers** (`npm run package -- --server <url>`)
   that connects to one server without any setup, and [a guide](docs/try-it.md)
   for people who want to try it.

@@ -94,7 +94,28 @@ func buildEngine(ctx context.Context, cfg config.Config, pool *pgxpool.Pool, sha
 	for _, f := range feeds {
 		go f.Run(ctx)
 	}
+	awaitFeeds(ctx, feeds, feedStartWait, log)
 	return e, checks, closer, nil
+}
+
+// feedStartWait bounds how long the server waits for its blocklists before it
+// starts to answer.
+const feedStartWait = 3 * time.Second
+
+// awaitFeeds waits until every feed was tried once, but not longer than wait.
+// On hosts that stop an idle server, a request is what starts it, and that
+// request should not be answered without the lists.
+func awaitFeeds(ctx context.Context, feeds []*reputation.Feed, wait time.Duration, log *slog.Logger) {
+	ctx, cancel := context.WithTimeout(ctx, wait)
+	defer cancel()
+	for _, f := range feeds {
+		select {
+		case <-f.Tried():
+		case <-ctx.Done():
+			log.Warn("starting before every reputation feed was loaded; reports say so until it is", "feed", f.Name())
+			return
+		}
+	}
 }
 
 // sourceVerifier returns nil when no registry is configured.

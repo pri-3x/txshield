@@ -49,6 +49,7 @@ the **Reject** button, nothing can be lost.
 | Click this | What should happen |
 |---|---|
 | **Malicious Set Approval For All** | TxShield stops it: "Don't sign this." It would let a stranger take all your NFTs of one collection. |
+| **Malicious ERC20 Approval (BUSD)** | TxShield stops it: the address that asks is on a list of known scammers, and it wants more tokens than exist. |
 | **Malicious Permit** | TxShield stops it: "Don't sign this." One signature would let a stranger take your USDC. |
 | **Sign In With Ethereum (Bad Domain)** | TxShield stops it: the message is for a different website. |
 | **Sign**, under "Personal Sign" | A short TxShield notice, then your wallet opens as usual, because this one is harmless. |
@@ -60,9 +61,10 @@ when it finds something, or when it could not check.
 
 ## What it does not catch yet
 
-- **Two of the scams on that test page, on Ethereum:** "Malicious ERC20
-  Approval" (a very large approval that is not the exact maximum) and "Malicious
-  Contract Interaction" (it does not have a list of known scam addresses yet).
+- **New scam addresses.** It compares addresses with
+  [ScamSniffer's public list](https://github.com/scamsniffer/scam-database),
+  which was last updated in February 2024. A newer scam is stopped only if the
+  request itself looks dangerous.
 - **Other networks.** It can check Ethereum and Sepolia. Anywhere else it stops
   and says that it could not fully check.
 - **Actions you start inside your wallet,** and phone wallets connected with a

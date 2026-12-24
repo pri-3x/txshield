@@ -196,7 +196,7 @@ Both are off by default, because each tells a third party something.
 
 | Setting | Effect |
 |---|---|
-| `TXSHIELD_REPUTATION_FEEDS=name=https://…,…` | Blocklists downloaded at startup and every 6 hours. The feed's operator sees only that this server downloads the list, not which addresses are looked up. A feed can add warnings but never clear an address: "allowed" entries are ignored. A failed refresh keeps the last good copy, and `/health` reports the feed once that copy is 48 hours old. |
+| `TXSHIELD_REPUTATION_FEEDS=name=https://…,…` | Blocklists downloaded at startup and every 6 hours. The feed's operator sees only that this server downloads the list, not which addresses are looked up. A feed can add warnings but never clear an address: "allowed" entries are ignored. The server waits up to 3 seconds for them before it starts to answer. A failed refresh keeps the last good copy, and `/health` reports the feed once that copy is 48 hours old. |
 | `TXSHIELD_SOURCE_VERIFICATION=sourcify,etherscan` | Looks up whether contracts have published source code (`TXS-INTERACT-004`). **Sends the contract addresses of each analysis to that registry**, never the sender. Results are cached. Etherscan needs `TXSHIELD_ETHERSCAN_API_KEY`. |
 
 A feed is a TxShield list (the format of `TXSHIELD_REPUTATION_FILES`), a JSON

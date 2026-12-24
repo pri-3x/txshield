@@ -133,6 +133,9 @@ type AnalysisContext struct {
 	ReputationSources []string
 	// Approvals are the permission grants extracted from the decoded calls.
 	Approvals []models.ApprovalGrant
+	// TokenSupply holds the total supply of tokens that Approvals grant a
+	// limited amount of, where it could be read.
+	TokenSupply map[common.Address]*big.Int
 	// Signature is set only when a signing request is analyzed. Tx then
 	// carries just the chain, the signer, and the verifying contract, and
 	// Decoded carries the message fields as parameters.

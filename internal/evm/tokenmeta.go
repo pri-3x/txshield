@@ -47,6 +47,21 @@ func TokenMetadata(ctx context.Context, r interfaces.ChainReader, token common.A
 	return symbol, decimals, nil
 }
 
+// TotalSupply reads how many base units of a token exist at blk. It returns
+// nil when the contract has no readable supply; only infrastructure failures
+// are errors.
+//
+// The value is self-reported. It may only be used to judge the size of a
+// permission over that same token: a contract that lies about its supply
+// hides nothing but the risk to its own, worthless token.
+func TotalSupply(ctx context.Context, r interfaces.ChainReader, token common.Address, blk *big.Int) (*big.Int, error) {
+	out, ok, err := staticCall(ctx, r, token, selTotalSupply, blk)
+	if err != nil || !ok || len(out) != 32 {
+		return nil, err
+	}
+	return new(big.Int).SetBytes(out), nil
+}
+
 // parseSymbol decodes an ABI `string` return value, or the `bytes32` that
 // some older tokens return, and keeps only printable characters.
 func parseSymbol(out []byte) string {
