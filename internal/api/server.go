@@ -73,8 +73,10 @@ func New(d Deps) *Server {
 	s.handle(mux, "POST", "/api/v1/decode", s.handleDecode)
 	s.handle(mux, "GET", "/api/v1/transactions/{hash}", s.handleTransaction)
 	s.handle(mux, "POST", "/api/v1/install", s.handleInstall)
-	mux.Handle("GET "+d.Config.MetricsPath, promhttp.HandlerFor(d.Metrics.Registry, promhttp.HandlerOpts{}))
-	s.routes[d.Config.MetricsPath] = true
+	if d.Config.MetricsPath != config.MetricsOff {
+		mux.Handle("GET "+d.Config.MetricsPath, promhttp.HandlerFor(d.Metrics.Registry, promhttp.HandlerOpts{}))
+		s.routes[d.Config.MetricsPath] = true
+	}
 	mux.HandleFunc("/", s.handleFallback)
 
 	// Outermost first. instrument must wrap the mux directly (see its doc).
@@ -88,7 +90,7 @@ func New(d Deps) *Server {
 	// Rate limiting wraps authentication so floods of requests with bad or
 	// missing keys are throttled too.
 	h = authenticate(d.Config.API.APIKeys, s.install)(h)
-	h = rateLimit(perIP, d.Config.API.TrustProxyHeaders, d.Metrics)(h)
+	h = rateLimit(perIP, d.Config.API, d.Metrics)(h)
 	h = cors(d.Config.API.CORSOrigins)(h)
 	h = accessLog(h)
 	h = recoverer(h)

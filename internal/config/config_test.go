@@ -136,6 +136,32 @@ func TestPhase5Settings(t *testing.T) {
 	}
 }
 
+func TestHostingSettings(t *testing.T) {
+	c, err := LoadFrom(env(map[string]string{
+		"TXSHIELD_DB_MIGRATE":       "true",
+		"TXSHIELD_CLIENT_IP_HEADER": "X-Real-IP",
+		"TXSHIELD_METRICS_PATH":     "off",
+	}))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if !c.Storage.Migrate || c.API.ClientIPHeader != "X-Real-IP" || c.MetricsPath != MetricsOff {
+		t.Fatalf("%+v %+v %s", c.Storage, c.API, c.MetricsPath)
+	}
+	for k, v := range map[string]string{
+		"TXSHIELD_DB_MIGRATE":       "yes please",
+		"TXSHIELD_CLIENT_IP_HEADER": "x-forwarded-for", // a list, not one address
+		"TXSHIELD_METRICS_PATH":     "metrics",
+	} {
+		if _, err := LoadFrom(env(map[string]string{k: v})); err == nil {
+			t.Errorf("%s=%s accepted", k, v)
+		}
+	}
+	if _, err := LoadFrom(env(map[string]string{"TXSHIELD_CLIENT_IP_HEADER": "X Real: IP"})); err == nil {
+		t.Error("invalid header name accepted")
+	}
+}
+
 func TestAPIKeysMinimumLength(t *testing.T) {
 	if _, err := LoadFrom(env(map[string]string{"TXSHIELD_API_KEYS": "short"})); err == nil || strings.Contains(err.Error(), "short") {
 		t.Fatalf("short key must be rejected without echoing it: %v", err)

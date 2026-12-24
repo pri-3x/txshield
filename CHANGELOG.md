@@ -52,6 +52,11 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Changed
 
+- **TxShield on Railway's free plan** (`deploy/railway/`): a guide and a script
+  that prints the settings. For hosts like it, the server can create its own
+  tables (`TXSHIELD_DB_MIGRATE`), take the client address from a named header
+  (`TXSHIELD_CLIENT_IP_HEADER`) and serve no metrics
+  (`TXSHIELD_METRICS_PATH=off`).
 - **Putting TxShield online** (`deploy/oracle/`): `setup.sh` runs once from
   start to finish, without logging in again or finding a node first. The server
   uses the fast simulator (Anvil takes longer than the extension waits), checks

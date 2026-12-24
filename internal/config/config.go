@@ -58,6 +58,10 @@ type APIConfig struct {
 	// TrustProxyHeaders uses the last X-Forwarded-For entry as the client
 	// IP. Enable only behind a reverse proxy that sets it.
 	TrustProxyHeaders bool
+	// ClientIPHeader names a header that holds only the client IP, for
+	// proxies that set one (for example X-Real-IP on Railway). It wins over
+	// TrustProxyHeaders. The proxy must overwrite what the client sent.
+	ClientIPHeader string
 	// APIKeys, when non-empty, are required as "Authorization: Bearer <key>"
 	// on /api/ routes. Secrets: never logged.
 	APIKeys []string
@@ -109,6 +113,7 @@ type ChainsConfig struct {
 
 type StorageConfig struct {
 	DatabaseURL   string // empty disables persistence
+	Migrate       bool   // create or upgrade the tables at startup
 	StoreSender   bool   // persist the `from` address
 	StoreCalldata bool   // persist raw calldata (otherwise only hash + selector)
 	RetentionDays int    // 0 = keep forever
@@ -241,6 +246,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 
 	str("DATABASE_URL", &c.Storage.DatabaseURL)
+	boolean("DB_MIGRATE", &c.Storage.Migrate)
 	boolean("STORE_SENDER", &c.Storage.StoreSender)
 	boolean("STORE_CALLDATA", &c.Storage.StoreCalldata)
 	integer("RETENTION_DAYS", 0, func(n int64) { c.Storage.RetentionDays = int(n) })
@@ -288,6 +294,7 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	str("ETHERSCAN_API_KEY", &c.Security.EtherscanAPIKey)
 	list("CORS_ORIGINS", &c.API.CORSOrigins)
 	boolean("TRUST_PROXY_HEADERS", &c.API.TrustProxyHeaders)
+	str("CLIENT_IP_HEADER", &c.API.ClientIPHeader)
 	list("API_KEYS", &c.API.APIKeys)
 	integer("RATE_LIMIT_BURST", 1, func(n int64) { c.API.RateLimitBurst = int(n) })
 	if v, ok := get("RATE_LIMIT_RPS"); ok {
@@ -316,6 +323,12 @@ func LoadFrom(lookup func(string) (string, bool)) (Config, error) {
 	}
 	return c, errors.Join(errs...)
 }
+
+// MetricsOff as the metrics path serves no metrics, for servers whose every
+// path is public.
+const MetricsOff = "off"
+
+var headerName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,63}$`)
 
 var feedName = regexp.MustCompile(`^[A-Za-z0-9][A-Za-z0-9-]{0,39}$`)
 
@@ -394,8 +407,13 @@ func (c *Config) validate() error {
 			errs = append(errs, fmt.Errorf("TXSHIELD_CORS_ORIGINS: %q must be an explicit origin like https://dashboard.example (no wildcards)", o))
 		}
 	}
-	if !strings.HasPrefix(c.MetricsPath, "/") {
-		errs = append(errs, fmt.Errorf("TXSHIELD_METRICS_PATH: must start with /"))
+	if c.MetricsPath != MetricsOff && !strings.HasPrefix(c.MetricsPath, "/") {
+		errs = append(errs, fmt.Errorf("TXSHIELD_METRICS_PATH: must start with /, or be %q", MetricsOff))
+	}
+	if h := c.API.ClientIPHeader; h != "" && !headerName.MatchString(h) {
+		errs = append(errs, fmt.Errorf("TXSHIELD_CLIENT_IP_HEADER: must be a header name like X-Real-IP"))
+	} else if strings.EqualFold(h, "X-Forwarded-For") {
+		errs = append(errs, fmt.Errorf("TXSHIELD_CLIENT_IP_HEADER: X-Forwarded-For is a list; use TXSHIELD_TRUST_PROXY_HEADERS=true"))
 	}
 	if c.Storage.DatabaseURL != "" {
 		if u, err := url.Parse(c.Storage.DatabaseURL); err != nil || (u.Scheme != "postgres" && u.Scheme != "postgresql") {

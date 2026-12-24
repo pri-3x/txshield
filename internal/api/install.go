@@ -120,7 +120,7 @@ func (s *Server) handleInstall(w http.ResponseWriter, r *http.Request) {
 		writeError(w, r, txerrors.New(txerrors.KindUnsupported, "install_tokens_disabled", "install tokens are not enabled on this server"))
 		return
 	}
-	if ok, wait := s.install.issue.take(r.Context(), rateKey(clientIP(r, s.cfg.API.TrustProxyHeaders))); !ok {
+	if ok, wait := s.install.issue.take(r.Context(), rateKey(clientIP(r, s.cfg.API))); !ok {
 		s.metrics.RateLimited.Inc()
 		w.Header().Set("Retry-After", strconv.Itoa(int(math.Ceil(wait.Seconds()))))
 		writeError(w, r, txerrors.New(txerrors.KindRateLimited, "rate_limited", "too many install tokens requested; retry later"))
