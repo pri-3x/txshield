@@ -4,40 +4,59 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>TxShield settings</title>
+<link rel="icon" href="icons/32.png">
+<link rel="stylesheet" href="theme.css">
 <link rel="stylesheet" href="options.css">
 </head>
 <body>
 <main>
-  <h1>TxShield settings</h1>
-  <p class="lead">TxShield checks each transaction or signature a website asks your wallet for, before your wallet opens. It never signs, sends, or sees your keys.</p>
+  <span class="brand">
+    <svg width="24" height="27" viewBox="0 0 24 27" aria-hidden="true"><path d="M12 .75 1.25 4.6v8.4c0 6.3 4.3 10.9 10.75 13.2 6.45-2.3 10.75-6.9 10.75-13.2V4.6L12 .75Z" fill="#f4f7f5"/><path d="M6.25 10.5h11.5" stroke="#07090c" stroke-width="2.4"/><path d="M6.25 15.25h6.5" stroke="#2f9c8d" stroke-width="2.4"/></svg>
+    <span><b>TX</b>SHIELD</span>
+  </span>
+  <h1>Settings</h1>
+  <p class="lead">TxShield checks each transaction or signature a site asks for, before your wallet opens. It cannot sign, send or see your keys.</p>
+
   <form id="form" novalidate>
-    <label for="apiUrl">TxShield API URL</label>
-    <input id="apiUrl" name="apiUrl" type="url" required spellcheck="false" autocomplete="off" aria-describedby="apiUrl-hint">
-    <p id="apiUrl-hint" class="hint">Transactions and messages you are asked to sign are sent here for analysis. Use a server you trust, such as your own.</p>
+    <section class="glass">
+      <h2>Server</h2>
+      <p class="about">What you are asked to sign is sent here to be checked. Use a server you trust, such as your own.</p>
+      <label for="apiUrl">Address</label>
+      <input id="apiUrl" name="apiUrl" type="url" required spellcheck="false" autocomplete="off">
+      <label for="apiKey">API key</label>
+      <input id="apiKey" name="apiKey" type="password" spellcheck="false" autocomplete="off" aria-describedby="apiKey-hint">
+      <p id="apiKey-hint" class="hint">Only if the server needs one. It stays on this device.</p>
+      <div class="test">
+        <button type="button" id="test" class="btn btn-glass">Test connection</button>
+        <p id="connection" role="status"></p>
+      </div>
+    </section>
 
-    <label for="apiKey">API key (if the server requires one)</label>
-    <input id="apiKey" name="apiKey" type="password" spellcheck="false" autocomplete="off" aria-describedby="apiKey-hint">
-    <p id="apiKey-hint" class="hint">Stored on this device only.</p>
+    <section class="glass">
+      <h2 id="level">Warn me from this risk up</h2>
+      <p class="about">Below it you get a short notice and your wallet opens as usual. Transactions that would fail, or that could not be fully checked, always stop.</p>
+      <div class="segments" role="radiogroup" aria-labelledby="level">
+        <label><input type="radio" name="threshold" value="20"><span>Moderate (20+)</span></label>
+        <label><input type="radio" name="threshold" value="40"><span>Elevated (40+)</span></label>
+        <label><input type="radio" name="threshold" value="60"><span>High (60+)</span></label>
+      </div>
+    </section>
 
-    <label for="dashboardUrl">Dashboard URL (for "Full report" links)</label>
-    <input id="dashboardUrl" name="dashboardUrl" type="url" spellcheck="false" autocomplete="off">
+    <section class="glass">
+      <h2>Dashboard</h2>
+      <p class="about">Where “Full report” in a warning opens. Leave it empty to hide that link.</p>
+      <label for="dashboardUrl">Address</label>
+      <input id="dashboardUrl" name="dashboardUrl" type="url" spellcheck="false" autocomplete="off">
+    </section>
 
-    <label for="threshold">Show the full warning at</label>
-    <select id="threshold" name="threshold">
-      <option value="20">Moderate risk and above (score 20+)</option>
-      <option value="40">Elevated risk and above (40+)</option>
-      <option value="60">High risk and above (60+)</option>
-    </select>
-    <p class="hint">Below this, a short notice appears and the wallet opens as usual. Transactions that fail in simulation always show the warning.</p>
-
-    <div class="actions">
-      <button type="submit">Save</button>
-      <button type="button" id="test" class="secondary">Test connection</button>
+    <div class="save">
+      <button type="submit" class="btn btn-primary">Save</button>
+      <p id="status" role="status"></p>
     </div>
-    <p id="status" role="status" class="status"></p>
   </form>
 </main>
 <script src="lib.js"></script>
+<script src="settings.js"></script>
 <script src="options.js"></script>
 </body>
 </html>

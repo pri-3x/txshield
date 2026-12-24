@@ -1,9 +1,9 @@
 import type { ReactNode } from "react";
-import type { Finding, RiskReport, SignatureReport } from "@txshield/sdk";
+import type { RiskReport, SignatureReport } from "@txshield/sdk";
 import { CATEGORY, CONFIDENCE_LABEL, SEVERITY, TONE } from "@/lib/risk";
 import { chainName, formatDateTime, formatUnits, nativeSymbol, shortHex, visible } from "@/lib/format";
 import { checkResults, signatureCheckResults, type AreaResult, type CheckResult } from "@/lib/checks";
-import { effects, headline, pointsByFinding, signatureEffects, signatureHeadline, type Effects, type Move } from "@/lib/summary";
+import { blindSpot, effects, headline, pointsByFinding, signatureEffects, signatureHeadline, type Effects, type Move } from "@/lib/summary";
 import { FindingsList } from "./FindingsList";
 import { IconTile, type IconName } from "./icons";
 import { ReportActions } from "./ReportActions";
@@ -44,7 +44,7 @@ export function SecurityReport({ report, stored = false }: { report: RiskReport;
         )}
       </Verdict>
       <Wrap className="space-y-20 pt-16">
-        <WalletEffects title="What happens to the wallet" fx={effects(report)} unknown={reverted ? "Nothing, because it fails" : "Unknown, it was not simulated"} failed={reverted} />
+        <WalletEffects title="What happens to the wallet" fx={effects(report)} unknown={reverted ? "Nothing, because it fails" : sim?.status === "success" ? "Unknown, the simulation could not see it" : "Unknown, it was not simulated"} />
         <WhyAndWhatToDo report={report} />
         <Checks areas={checkResults(report)} warnings={report.warnings} />
         <Section title="Technical details" id="details">
@@ -83,7 +83,6 @@ export function SignatureSecurityReport({ report }: { report: SignatureReport })
             title={inner ? "What happens to the multisig" : "What signing this allows"}
             fx={fx}
             unknown={reverted ? "Nothing, because it fails" : "Unknown, it could not be simulated"}
-            failed={reverted}
           />
         )}
         {!movesAssets && (
@@ -119,12 +118,13 @@ function Disclaimer({ children }: { children: string }) {
   return <p className="mt-4 max-w-[80ch] text-[14px] text-ink-3">{children}</p>;
 }
 
-function WhyAndWhatToDo({ report }: { report: Pick<RiskReport, "risk" | "verdict" | "recommendations"> & { findings: Finding[] } }) {
+function WhyAndWhatToDo({ report }: { report: RiskReport | SignatureReport }) {
   const n = report.findings.length;
+  const unseen = blindSpot(report);
   return (
     <div className="grid grid-cols-1 gap-x-8 gap-y-16 lg:grid-cols-[minmax(0,1fr)_21rem]">
-      <Section title={n === 0 ? "Findings" : `Why it scored ${report.risk.score}`} id="findings" lead={n === 0 ? undefined : n === 1 ? "1 finding" : `${n} findings, most serious first`}>
-        <FindingsList findings={report.findings} points={pointsByFinding(report)} verdict={report.verdict} />
+      <Section title={n === 0 || hidesScore(report) ? "Findings" : `Why it scored ${report.risk.score}`} id="findings" lead={n === 0 ? undefined : n === 1 ? "1 finding" : `${n} findings, most serious first`}>
+        <FindingsList findings={report.findings} points={pointsByFinding(report)} verdict={unseen ? "Nothing found in the part that could be checked." : report.verdict} />
       </Section>
       {report.recommendations.length > 0 && (
         <Section title="What to do" id="recs">
@@ -149,9 +149,14 @@ function WhyAndWhatToDo({ report }: { report: Pick<RiskReport, "risk" | "verdict
 
 type Fact = [string, ReactNode];
 
+/** A low score says nothing about a request that was not fully checked. */
+const hidesScore = (report: RiskReport | SignatureReport) => report.risk.category === "low" && blindSpot(report) !== "";
+
 function Verdict({ report, stored, title, facts, children }: { report: RiskReport | SignatureReport; stored: boolean; title: string; facts: Fact[]; children?: ReactNode }) {
   const { risk } = report;
   const tone = TONE[risk.category];
+  const unseen = blindSpot(report);
+  const noScore = hidesScore(report);
   const Title = stored ? "h1" : "h2";
   return (
     <Wrap className={stored ? "pt-10 sm:pt-14" : ""}>
@@ -162,13 +167,14 @@ function Verdict({ report, stored, title, facts, children }: { report: RiskRepor
             <Title id="verdict-title" className="max-w-[23ch] text-balance break-words font-serif text-verdict text-ink">
               {title}
             </Title>
+            {unseen && <p className="mt-5 max-w-[60ch] break-words text-[17px] text-ink-2">{unseen}</p>}
             {children}
           </div>
           <div className="flex min-w-0 flex-wrap items-center gap-x-6 gap-y-4 lg:flex-col lg:text-center">
-            <ScoreRing score={risk.score} category={risk.category} size="lg" />
+            <ScoreRing score={noScore ? null : risk.score} category={risk.category} size="lg" />
             <p className="leading-snug">
-              <span className={`block text-[20px] font-semibold ${tone.ink}`}>{CATEGORY[risk.category].label} risk</span>
-              <span className="text-[15px] text-ink-2">{CONFIDENCE_LABEL[risk.confidence]} in the analysis</span>
+              <span className={`block text-[20px] font-semibold ${tone.ink}`}>{noScore ? "Not fully checked" : `${CATEGORY[risk.category].label} risk`}</span>
+              <span className="text-[15px] text-ink-2">{noScore ? "Too little could be seen to score it" : `${CONFIDENCE_LABEL[risk.confidence]} in the analysis`}</span>
             </p>
           </div>
         </div>
@@ -194,7 +200,7 @@ const isRedacted = (a: string) => a === "[redacted-sender]";
 // What happens to the wallet
 
 /** unknown: what to say about movements nobody could observe. */
-function WalletEffects({ title, fx, unknown, failed }: { title: string; fx: Effects; unknown: string; failed: boolean }) {
+function WalletEffects({ title, fx, unknown }: { title: string; fx: Effects; unknown: string }) {
   const unverified = [...fx.out, ...fx.in].some((m) => m.unverified);
   return (
     <Section title={title} id="effects">
@@ -203,7 +209,7 @@ function WalletEffects({ title, fx, unknown, failed }: { title: string; fx: Effe
         <Effect title="Comes back" icon="in" empty={fx.known ? "Nothing" : unknown} moves={fx.in} word="from" flagged={fx.flagged} />
         <EffectPane title="Can be taken later" icon="later">
           {fx.permissions.length === 0 ? (
-            <p className="font-serif text-[2rem] leading-[1.1] text-ink">{failed ? unknown : "Nothing new"}</p>
+            <p className="font-serif text-[2rem] leading-[1.1] text-ink">{fx.known ? "Nothing new" : unknown}</p>
           ) : (
             <ul className="space-y-4">
               {fx.permissions.slice(0, 4).map((p, i) => (

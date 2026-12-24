@@ -59,6 +59,64 @@ describe("decide", () => {
   });
 });
 
+describe("requests the server could not fully check", () => {
+  const offline = ["no RPC endpoint is configured for this chain: offline analysis only (no contract checks, no simulation)", "contract facts (code presence, proxies, token standards) were not checked: no chain access configured"];
+  const unseen = (over = {}) => ({ ...send, transaction: { ...send.transaction, chainId: 1 }, simulation: { status: "not_run", incompleteReasons: ["no simulation backend configured"] }, balanceChanges: [], warnings: offline, ...over });
+
+  it("stops a transaction that was not simulated, whatever the score and the threshold", () => {
+    expect(send.risk.score).toBeLessThan(20);
+    expect(lib.decide(unseen(), 20)).toBe("warn");
+    expect(lib.decide(unseen(), 80)).toBe("warn");
+    const vm = lib.viewModel(unseen(), {});
+    expect(vm.headline).toBe("This request could not be fully checked.");
+    expect(vm.unchecked).toBe("The TxShield server is not connected to Ethereum, so it could not see what would leave the wallet.");
+  });
+
+  it("stops when the simulation failed, is missing, or could not see transfers", () => {
+    for (const simulation of [undefined, { status: "error", incompleteReasons: ["simulation backend failed"] }, { status: "success", incompleteReasons: ["provider does not support debug_traceCall: no call trace, logs, or asset transfers"] }]) {
+      const r = { ...send, simulation, warnings: [] };
+      expect(lib.decide(r, 20)).toBe("warn");
+      expect(lib.viewModel(r, {}).unchecked).toBe("The transaction could not be simulated, so TxShield could not see what would leave the wallet.");
+    }
+  });
+
+  it("does not stop a simulation that is only missing its call trace", () => {
+    const r = { ...send, simulation: { ...send.simulation, incompleteReasons: ["no call trace (eth_simulateV1): trace-based checks did not run"] } };
+    expect(lib.blindSpot(r)).toBe("");
+    expect(lib.decide(r, 20)).toBe("allow");
+  });
+
+  it("keeps the stronger headline of a risky or failing transaction", () => {
+    expect(lib.viewModel({ ...approve, simulation: undefined, warnings: offline }, {}).headline).toMatch(/^Don't sign this\. It lets/);
+    expect(lib.viewModel({ ...send, simulation: { status: "reverted" } }, {}).headline).toMatch(/would fail/);
+  });
+
+  it("stops a signed permission when nobody could look at who gets it", () => {
+    const low = { ...permit, risk: { ...permit.risk, score: 11, category: "low" } };
+    const r = { ...low, signature: { ...low.signature, chainId: 1 }, warnings: offline };
+    expect(lib.decide(low, 20)).toBe("allow");
+    expect(lib.decide(r, 20)).toBe("warn");
+    expect(lib.signatureViewModel(r, {})).toMatchObject({
+      headline: "This request could not be fully checked.",
+      unchecked: "The TxShield server is not connected to Ethereum, so it could not check who would get the tokens.",
+    });
+    expect(lib.decide({ ...r, warnings: ["contract facts unavailable for 1 address(es); rules that need them were skipped"] }, 20)).toBe("warn");
+  });
+
+  it("lets a cancelled permission and a sign-in through: they give nothing away", () => {
+    const revoke = { ...permit, risk: { ...permit.risk, score: 0, category: "low" }, approvals: permit.approvals.map((a) => ({ ...a, revocation: true })), warnings: offline };
+    expect(lib.decide(revoke, 20)).toBe("allow");
+    expect(lib.decide({ ...signIn, warnings: offline }, 20)).toBe("allow");
+  });
+
+  it("looks at the transaction a multisig signature approves", () => {
+    const r = { ...permit, risk: { ...permit.risk, score: 4, category: "low" }, signature: { ...permit.signature, kind: "safe_transaction" }, approvals: [], warnings: offline, transaction: unseen({ warnings: [] }) };
+    expect(lib.decide(r, 20)).toBe("warn");
+    expect(lib.signatureViewModel(r, {}).unchecked).toMatch(/^The TxShield server is not connected to Ethereum/);
+    expect(lib.decide({ ...r, transaction: send, warnings: [] }, 20)).toBe("allow");
+  });
+});
+
 describe("viewModel", () => {
   it("explains a drainer in plain language", () => {
     const request = { chainId: 31337, from: FROM, to: drainer.transaction.to, data: "0x4e71d92d" };
@@ -363,5 +421,64 @@ describe("analyze a signature", () => {
     expect(urls).toEqual(["http://127.0.0.1:18080/api/v1/signatures/analyze"]);
     const old = await lib.analyze(settings, {}, async () => ({ ok: false, status: 404, json: async () => ({}) }), undefined, "signature");
     expect(old.error).toMatch(/too old/);
+  });
+});
+
+describe("serverInfo", () => {
+  const INFO = { version: "v1", chains: [{ chainId: 11155111, name: "sepolia" }] };
+  const answer = (status, body) => ({ ok: status < 400, status, json: async () => body });
+  const memory = (token = "") => ({ get: async () => token, set: async (t) => void (token = t) });
+  const settings = { apiUrl: "http://127.0.0.1:18080", apiKey: "" };
+
+  it("reads the server's networks with the API key", async () => {
+    const calls = [];
+    const doFetch = async (url, init) => (calls.push([url, init]), answer(200, INFO));
+    expect(await lib.serverInfo({ ...settings, apiKey: "k" }, doFetch, memory())).toEqual({ ok: true, info: INFO });
+    expect(calls).toHaveLength(1);
+    expect(calls[0][0]).toBe("http://127.0.0.1:18080/api/v1/info");
+    expect(calls[0][1]).toMatchObject({ headers: { Authorization: "Bearer k" }, credentials: "omit" });
+  });
+
+  it("replaces an anonymous token the server no longer knows, once", async () => {
+    let installs = 0;
+    const doFetch = async (url, init) => {
+      if (url.endsWith("/install")) return installs++, answer(200, { token: "txsi_new" });
+      return init.headers.Authorization === "Bearer txsi_new" ? answer(200, INFO) : answer(401, {});
+    };
+    const tokens = memory("txsi_old");
+    expect((await lib.serverInfo(settings, doFetch, tokens)).ok).toBe(true);
+    expect(await tokens.get()).toBe("txsi_new");
+    expect(installs).toBe(1);
+  });
+
+  it("tells a refused key from a server that does not answer", async () => {
+    expect(await lib.serverInfo({ ...settings, apiKey: "bad" }, async () => answer(401, {}), memory())).toEqual({ ok: false, status: 401 });
+    expect(await lib.serverInfo(settings, async () => Promise.reject(new TypeError("Failed to fetch")), memory())).toEqual({ ok: false, status: 0 });
+    expect(await lib.serverInfo({ apiUrl: "javascript:alert(1)" })).toEqual({ ok: false, status: 0 });
+  });
+
+  it("does not take another program's answer for a TxShield server", async () => {
+    expect(await lib.serverInfo(settings, async () => answer(200, "<html>"), memory())).toEqual({ ok: false, status: 0 });
+  });
+
+  it("names networks", () => {
+    expect([11155111, 999].map(lib.chainName)).toEqual(["Sepolia", "chain 999"]);
+  });
+});
+
+describe("the warning's style", () => {
+  const css = /const CSS = `([^`]*)`/.exec(readFileSync(new URL("../src/content.js", import.meta.url), "utf8"))[1];
+
+  it("keeps the page's own styles off", () => {
+    expect(css).toContain(":host { all: initial !important; }");
+  });
+
+  // A page can define a font named "Inter" with swapped letters, and the
+  // warning would be drawn with it. Generic names cannot be taken over.
+  it("uses only fonts a website cannot replace", () => {
+    const families = [...css.matchAll(/font: [^;]*?px(?:\/[\d.]+)? ([^;]+);|font-family: ([^;]+);/g)].flatMap((m) => (m[1] || m[2]).split(",").map((f) => f.trim()));
+    expect(families.length).toBeGreaterThan(3);
+    expect(new Set(families)).toEqual(new Set(["system-ui", "sans-serif", "monospace"]));
+    expect(css.match(/\bfont(-family)?:/g)).toHaveLength(css.match(/font: [^;]*system-ui, sans-serif;|font-family: monospace;/g).length);
   });
 });

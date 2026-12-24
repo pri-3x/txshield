@@ -251,6 +251,11 @@ async function main() {
     TXSHIELD_REPUTATION_FILES: join(repo, "configs/reputation/example-blocklist.json"),
     TXSHIELD_API_KEYS: "e2e-operator-key-0123456789", // so that requests without a token fail
     TXSHIELD_INSTALL_TOKENS: "true",
+    // This test asks faster than a person does.
+    TXSHIELD_RATE_LIMIT_RPS: "20",
+    TXSHIELD_RATE_LIMIT_BURST: "60",
+    TXSHIELD_INSTALL_RATE_RPS: "20",
+    TXSHIELD_INSTALL_RATE_BURST: "60",
     TXSHIELD_LOG_LEVEL: "warn",
   });
   await until("the API", async () => (await fetch(`${apiUrl}/livez`)).ok);
@@ -259,6 +264,21 @@ async function main() {
   const worker = await browser.target("service_worker", (u) => u.endsWith("/src/background.js"));
   check(true, "the extension loads in the browser");
   await until("the extension's storage", () => worker.eval(`chrome.storage.sync.set({ apiUrl: ${JSON.stringify(apiUrl)}, dashboardUrl: "http://localhost:3000" }).then(() => true)`));
+
+  // The popup and the settings page talk to that server too.
+  const base = await worker.eval("chrome.runtime.getURL('src/')");
+  const popup = await browser.open(`${base}popup.html`);
+  const shown = (p, id) => p.eval(`document.getElementById(${JSON.stringify(id)}).innerText`);
+  await until("the popup to find the server", async () => (await shown(popup, "title")) === "TxShield is on.");
+  check((await shown(popup, "chains")) === "Anvil (local)", "popup: says that it works and on which network", await shown(popup, "chains"));
+  await popup.eval(`document.querySelector('input[value="40"]').click()`);
+  await until("the popup to save the level", async () => (await worker.eval("chrome.storage.sync.get('threshold').then((s) => s.threshold)")) === 40);
+  const options = await browser.open(`${base}options.html`);
+  await until("the settings page to connect", async () => (await shown(options, "connection")) === "Connected. Networks: Anvil (local).");
+  check((await options.eval(`document.querySelector("input:checked").value`)) === "40", "settings: shows the level chosen in the popup");
+  await options.eval(`document.querySelector('input[value="20"]').click(); document.querySelector("[type=submit]").click()`);
+  await until("the settings to be saved", async () => (await shown(options, "status")) === "Saved.");
+  check((await worker.eval("chrome.storage.sync.get('threshold').then((s) => s.threshold)")) === 20, "settings: saving works");
 
   const demo = (host) => `http://${host}:${demoPort}/demo/index.html?rpc=${encodeURIComponent(rpcUrl)}`;
   const page = await browser.open(demo("127.0.0.1"));
@@ -334,8 +354,27 @@ async function main() {
   check(true, "embedded page: rejecting in the top page reaches the frame");
   await page.noWarning();
 
+  // A network the server has no node for: it scores low because nothing could
+  // be seen, so the extension must not wave it through.
+  const otherPort = await freePort();
+  start("anvil", ["--host", "127.0.0.1", "--port", String(otherPort), "--chain-id", "1", "--silent"]);
+  const other = `http://127.0.0.1:${otherPort}`;
+  await until("the second chain", async () => (await fetch(other, { method: "POST", headers: { "Content-Type": "application/json" }, body: '{"jsonrpc":"2.0","id":1,"method":"eth_chainId","params":[]}' })).ok);
+  const elsewhere = await browser.open(`http://127.0.0.1:${demoPort}/demo/index.html?rpc=${encodeURIComponent(other)}`);
+  await elsewhere.ready();
+  await elsewhere.press("claim");
+  w = await elsewhere.warning();
+  check(w.text.includes("This request could not be fully checked") && w.text.includes("not connected to Ethereum, so it could not see what would leave the wallet"), "unknown network: the drainer is stopped, and the warning says why", w.text);
+  check(w.text.includes("Not fully checked") && !/of 100|No significant risks/.test(w.text), "unknown network: no reassuring score is shown", w.text);
+  await elsewhere.click(w.buttons.Reject);
+  await elsewhere.logged(/Claim: rejected \(code 4001\)/);
+  await elsewhere.noWarning();
+
   // No API: the user is told, and nothing is waved through.
   stopApi();
+  await popup.send("Page.reload");
+  await until("the popup to notice", async () => (await shown(popup, "title")) === "TxShield can’t check right now.");
+  check((await shown(popup, "text")).includes(apiUrl) && (await shown(popup, "fix")) === "Try again", "server down: the popup says so", await shown(popup, "text"));
   await page.clearLog();
   await page.press("send");
   w = await page.warning();

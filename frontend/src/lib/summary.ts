@@ -1,5 +1,5 @@
-import type { ApprovalGrant, AssetRef, Finding, RiskReport, SignatureReport, SignedAsset } from "@txshield/sdk";
-import { assetDisplay, describeAmount, shortHex, visible } from "./format";
+import type { AnalysisSummary, ApprovalGrant, AssetRef, Finding, RiskReport, SignatureReport, SignedAsset } from "@txshield/sdk";
+import { assetDisplay, chainName, describeAmount, shortHex, visible } from "./format";
 import { SEVERITY } from "./risk";
 
 /**
@@ -31,7 +31,7 @@ export interface Permission {
 }
 
 export interface Effects {
-  /** The simulation succeeded, so moves are observed rather than unknown. */
+  /** The simulation saw what moved, so an empty list means nothing did. */
   known: boolean;
   out: Move[];
   in: Move[];
@@ -40,6 +40,42 @@ export interface Effects {
   /** Lowercase addresses that a reputation rule flagged. */
   flagged: Set<string>;
 }
+
+/** The simulation ran and could see what moved. */
+function sawMovements(report: RiskReport): boolean {
+  const sim = report.simulation;
+  return sim?.status === "success" && !(sim.incompleteReasons ?? []).some((r) => /no call trace, logs, or asset transfers/.test(r));
+}
+
+/**
+ * What the server could not see, as a sentence, or "" when it saw enough for a
+ * low score to mean something. The extension decides the same way (blindSpot
+ * in extension/src/lib.js), so both say the same about a request.
+ */
+export function blindSpot(report: RiskReport | SignatureReport): string {
+  const sig = "signature" in report ? report.signature : undefined;
+  const warnings = report.warnings ?? [];
+  if (sig && report.transaction) {
+    // The transaction a multisig signature approves.
+    const inner = report.transaction as RiskReport;
+    return blindSpot({ ...inner, warnings: [...(inner.warnings ?? []), ...warnings] });
+  }
+  const chainId = sig ? sig.chainId : (report as RiskReport).transaction.chainId;
+  const noNetwork = warnings.some((w) => /^no RPC endpoint is configured/.test(w)) ? `The TxShield server is not connected to ${chainName(chainId)}, so it` : "";
+  if (!sig) {
+    const r = report as RiskReport;
+    if (r.simulation?.status === "reverted") return ""; // it is known to fail
+    if (!sawMovements(r)) return `${noNetwork || "The transaction could not be simulated, so TxShield"} could not see what would leave the wallet.`;
+  }
+  const givesAway = report.approvals.some((a) => !a.revocation && a.approved !== false) || (sig !== undefined && (report as SignatureReport).outgoing.length > 0);
+  if (givesAway && warnings.some((w) => /contract facts unavailable|contract facts .*not checked|contract checks failed/.test(w))) {
+    return `${noNetwork || "The addresses could not be looked up, so TxShield"} could not check who would get the tokens.`;
+  }
+  return "";
+}
+
+/** Whether a low score in the history only means that little could be seen: a row knows how complete the simulation was, not why. */
+export const isUnseen = (a: Pick<AnalysisSummary, "category" | "simulationCompleteness">) => a.category === "low" && a.simulationCompleteness === "none";
 
 export function isSender(addr: string | undefined, sender: string): boolean {
   return addr !== undefined && (addr === REDACTED || addr.toLowerCase() === sender.toLowerCase());
@@ -72,7 +108,7 @@ function sumMoves(report: RiskReport, direction: "out" | "in"): Move[] {
 }
 
 export function effects(report: RiskReport): Effects {
-  const known = report.simulation?.status === "success";
+  const known = sawMovements(report);
   // A transaction that fails grants and revokes nothing.
   const own = report.simulation?.status === "reverted" ? [] : report.approvals.filter((a) => a.ownerIsSender);
   const revoked = (a: ApprovalGrant) => a.revocation || a.approved === false;
@@ -141,6 +177,8 @@ function list(items: string[], max = 3): string {
 
 const unique = (xs: string[]) => [...new Set(xs)];
 
+const UNCHECKED = "This request could not be fully checked.";
+
 /** One sentence that says what the transaction does. Never says "safe". */
 export function headline(report: RiskReport): string {
   if (report.simulation?.status === "reverted") return "This transaction would fail, and gas would still be spent.";
@@ -163,6 +201,7 @@ export function headline(report: RiskReport): string {
   const p = fx.permissions[0];
   if (p) return `This lets ${who(p.spender)}${fx.flagged.has(p.spender.toLowerCase()) ? "," : ""} take ${p.what}${fx.permissions.length > 1 ? `, and grants ${fx.permissions.length - 1} more permission${fx.permissions.length > 2 ? "s" : ""}` : ""}.`;
 
+  if (blindSpot(report)) return UNCHECKED;
   const top = rankFindings(report.findings, pointsByFinding(report))[0];
   if (top && SEVERITY[top.severity].rank >= SEVERITY.medium.rank) return `${top.title}.`;
   if (gets.length) return `This brings in ${list(gets)}.`;
@@ -175,6 +214,7 @@ export function headline(report: RiskReport): string {
 export function signatureHeadline(report: SignatureReport): string {
   const { kind, signIn } = report.signature;
   // Not "This Safe transaction": that reads as a promise.
+  if (report.transaction && headline(report.transaction) === UNCHECKED) return UNCHECKED;
   if (report.transaction) return headline(report.transaction).replace(/^This (transaction )?/, "This multisig transaction ");
   if (kind === "opaque_data") return "This message cannot be read, so nobody can tell what it approves.";
   if (kind === "sign_in" && signIn) {

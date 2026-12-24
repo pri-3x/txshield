@@ -24,6 +24,8 @@
   const CHAIN_SYMBOL = { 1: "ETH", 10: "ETH", 8453: "ETH", 42161: "ETH", 17000: "ETH", 11155111: "ETH", 31337: "ETH", 56: "BNB", 137: "POL" };
   const CHAIN_NAME = { 1: "Ethereum", 10: "OP Mainnet", 56: "BNB Smart Chain", 137: "Polygon", 8453: "Base", 17000: "Holesky", 42161: "Arbitrum One", 11155111: "Sepolia", 31337: "Anvil (local)" };
 
+  const chainName = (id) => CHAIN_NAME[id] || `chain ${id}`;
+
   const ADDRESS = /^0x[0-9a-fA-F]{40}$/;
   const HEX_DATA = /^0x([0-9a-fA-F]{2})*$/;
   const QTY = /^(0x[0-9a-fA-F]+|[0-9]+)$/;
@@ -215,6 +217,35 @@
   }
 
   /**
+   * Asks the server what it is and which networks it has. Never throws.
+   * Resolves to {ok, info} or {ok: false, status}; status 0 means no answer.
+   */
+  async function serverInfo(settings, fetchImpl, tokens) {
+    const base = normalizeApiUrl(settings.apiUrl);
+    if (!base) return { ok: false, status: 0 };
+    const doFetch = fetchImpl || fetch;
+    const ctrl = new AbortController();
+    const timer = setTimeout(() => ctrl.abort(), 5000);
+    try {
+      const get = async () => {
+        const bearer = await credential(base, settings, tokens, doFetch, ctrl.signal);
+        return doFetch(`${base}/api/v1/info`, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, signal: ctrl.signal, credentials: "omit" });
+      };
+      let res = await get();
+      if (res.status === 401 && !settings.apiKey && tokens) {
+        await tokens.set(""); // the server restarted with a new secret
+        res = await get();
+      }
+      const info = res.ok ? await readBody(res) : null;
+      return info && info.version ? { ok: true, info } : { ok: false, status: res.ok ? 0 : res.status };
+    } catch {
+      return { ok: false, status: 0 };
+    } finally {
+      clearTimeout(timer);
+    }
+  }
+
+  /**
    * Sends a check to the API. Never throws. tokens ({get, set}, optional)
    * stores the anonymous install token used when no API key is configured.
    * kind is "transaction" (default) or "signature".
@@ -257,13 +288,43 @@
     }
   }
 
-  /** "warn" shows the full warning; "allow" lets the transaction through with a short notice. */
+  /**
+   * What the server could not see, as a sentence, or "" when it saw enough for
+   * a low score to mean something. A score only counts what was found, so a
+   * drainer on a network the server is not connected to scores low.
+   */
+  function blindSpot(report) {
+    const sig = report.signature;
+    if (sig && report.transaction) {
+      // The transaction a multisig signature approves.
+      return blindSpot({ ...report.transaction, warnings: [...(report.transaction.warnings || []), ...(report.warnings || [])] });
+    }
+    const warnings = report.warnings || [];
+    const chainId = sig ? sig.chainId : report.transaction && report.transaction.chainId;
+    const noNetwork = warnings.some((w) => /^no RPC endpoint is configured/.test(w)) ? `The TxShield server is not connected to ${chainName(chainId)}, so it` : "";
+    if (!sig) {
+      const sim = report.simulation;
+      if (sim && sim.status === "reverted") return ""; // it is known to fail
+      const saw = sim && sim.status === "success" && !(sim.incompleteReasons || []).some((r) => /no call trace, logs, or asset transfers/.test(r));
+      if (!saw) return `${noNetwork || "The transaction could not be simulated, so TxShield"} could not see what would leave the wallet.`;
+    }
+    const givesAway = (report.approvals || []).some((a) => !a.revocation && a.approved !== false) || (report.outgoing || []).length > 0;
+    if (givesAway && warnings.some((w) => /contract facts unavailable|contract facts .*not checked|contract checks failed/.test(w))) {
+      return `${noNetwork || "The addresses could not be looked up, so TxShield"} could not check who would get the tokens.`;
+    }
+    return "";
+  }
+
+  /** "warn" shows the full warning; "allow" lets the request through with a short notice. */
   function decide(report, threshold) {
     const t = Number.isFinite(threshold) ? threshold : DEFAULTS.threshold;
     const sim = report.simulation || (report.transaction && report.transaction.simulation);
     if (sim && sim.status === "reverted") return "warn";
+    if (blindSpot(report)) return "warn"; // whatever the score or the threshold
     return report.risk.score >= t ? "warn" : "allow";
   }
+
+  const UNCHECKED = "This request could not be fully checked.";
 
   // --- formatting -----------------------------------------------------------
 
@@ -404,6 +465,7 @@
     const sends = inner ? inner.sends : (report.outgoing || []).map(asset);
     const receives = inner ? inner.receives : (report.incoming || []).map(asset);
     const oneWay = sends.length > 0 && receives.length === 0;
+    const unchecked = blindSpot(report);
 
     let headline;
     if (severe && permissions.length) {
@@ -419,6 +481,8 @@
       headline = "TxShield cannot read what this signature approves.";
     } else if (sig.kind === "unknown_typed_data") {
       headline = "TxShield does not recognize this message. Read it carefully before signing.";
+    } else if (unchecked) {
+      headline = UNCHECKED;
     } else if (cat === "low") {
       headline = "No significant risks detected by enabled checks.";
     } else {
@@ -431,6 +495,7 @@
       categoryLabel: CATEGORY_LABEL[cat] || cat,
       confidence: report.risk.confidence,
       headline,
+      unchecked,
       sendsTitle: inner ? "The multisig sends" : "You give",
       receivesTitle: inner ? "The multisig receives" : "You get",
       sends,
@@ -444,7 +509,7 @@
       simulated: inner ? inner.simulated : true,
       notSimulatedReason: inner ? inner.notSimulatedReason : "",
       anyUnverified: sends.concat(receives).some((s) => s.unverified),
-      chainName: CHAIN_NAME[sig.chainId] || `chain ${sig.chainId}`,
+      chainName: chainName(sig.chainId),
       targetLabel: SIGNATURE_LABEL[sig.kind] || "signature request",
       // The lists already say it when assets or permissions are involved.
       description: permissions.length || sends.length ? "" : cleanText(sig.description, 400),
@@ -512,6 +577,7 @@
     const permissions = describePermissions(report.approvals, symbolOf, (a) => a.ownerIsSender);
 
     const cat = report.risk.category;
+    const unchecked = blindSpot(report);
     let headline;
     if (sim && sim.status === "reverted") {
       headline = "This transaction would fail. It reverts in simulation, and you would still pay gas.";
@@ -522,6 +588,8 @@
       headline = `Don't sign this. It lets ${p.spender} spend ${p.what}${permissions.length > 1 ? `, plus ${permissions.length - 1} more permission(s)` : ""}.`;
     } else if (cat === "high" || cat === "critical") {
       headline = "Don't sign this unless you are certain. TxShield found serious risks.";
+    } else if (unchecked) {
+      headline = UNCHECKED;
     } else if (cat === "low") {
       headline = "No significant risks detected by enabled checks.";
     } else {
@@ -535,6 +603,7 @@
       categoryLabel: CATEGORY_LABEL[cat] || cat,
       confidence: report.risk.confidence,
       headline,
+      unchecked,
       sends,
       receives,
       receivesNothing: simRan && sends.length > 0 && receives.length === 0,
@@ -545,7 +614,7 @@
       simulated: simRan,
       notSimulatedReason: simRan ? "" : cleanText((sim && sim.incompleteReasons && sim.incompleteReasons[0]) || "This transaction was not simulated, so wallet changes are unknown.", 200),
       anyUnverified: sends.concat(receives).some((s) => s.unverified),
-      chainName: CHAIN_NAME[chainId] || `chain ${chainId}`,
+      chainName: chainName(chainId),
       target: shortHex(tx.to || ""),
       targetLabel: targetLabel(report),
       reportUrl: reportLink(settings && settings.dashboardUrl, "transaction", request),
@@ -553,5 +622,5 @@
     };
   }
 
-  return { DEFAULTS, normalizeApiUrl, parseChainId, toApiRequest, toSignatureRequest, toBatchRequest, toCheck, reportLink, analyze, decide, viewModel, signatureViewModel, notice, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
+  return { DEFAULTS, normalizeApiUrl, parseChainId, toApiRequest, toSignatureRequest, toBatchRequest, toCheck, reportLink, analyze, serverInfo, chainName, blindSpot, decide, viewModel, signatureViewModel, notice, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
 });

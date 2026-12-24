@@ -1,6 +1,8 @@
+import { createRequire } from "node:module";
+import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import type { RiskReport, SignatureReport } from "@txshield/sdk";
-import { effects, headline, signatureEffects, signatureHeadline } from "@/lib/summary";
+import { blindSpot, effects, headline, isUnseen, signatureEffects, signatureHeadline } from "@/lib/summary";
 import { BATCH, PERMIT, SIGN_IN, WRONG_SITE } from "./fixtures";
 import { timeAgo } from "@/lib/format";
 
@@ -50,7 +52,7 @@ describe("headline", () => {
 
   it("puts failure first and never fills gaps with reassurance", () => {
     expect(headline(report({ approvals: [grant()] }, { status: "reverted" }))).toMatch(/would fail/);
-    expect(headline(report({}, null))).toBe("No significant risks detected by enabled checks.");
+    expect(headline(report({}, null))).toBe("This request could not be fully checked.");
     expect(headline(report({}))).toBe("This moves nothing in or out of the wallet.");
     for (const r of [report({}, null), report({}), report({ approvals: [grant()] })]) expect(headline(r)).not.toMatch(/\bsafe\b/i);
   });
@@ -58,6 +60,52 @@ describe("headline", () => {
   it("keeps disguised token names visible", () => {
     const r = report({}, { assetTransfers: [{ asset: { ...tusd, symbol: "US\u202eDT" }, amount: eth(1), from: ME, to: THEM }] });
     expect(headline(r)).toContain("US\\u202eDT");
+  });
+});
+
+describe("requests the server could not fully check", () => {
+  const OFFLINE = ["no RPC endpoint is configured for this chain: offline analysis only (no contract checks, no simulation)", "contract facts (code presence, proxies, token standards) were not checked: no chain access configured"];
+  const NO_TRANSFERS = { incompleteReasons: ["provider does not support debug_traceCall: no call trace, logs, or asset transfers"] };
+  const lowPermit = (over: object = {}) => ({ ...PERMIT, findings: [], risk: { ...PERMIT.risk, score: 11, category: "low" }, ...over }) as SignatureReport;
+  const cases: Record<string, [RiskReport | SignatureReport, boolean]> = {
+    "not simulated, no network": [report({ warnings: OFFLINE }, { status: "not_run" }), true],
+    "simulation missing": [report({}, null), true],
+    "simulation failed": [report({}, { status: "error" }), true],
+    "simulation blind to transfers": [report({}, NO_TRANSFERS), true],
+    "only the call trace is missing": [report({}, { incompleteReasons: ["no call trace (eth_simulateV1): trace-based checks did not run"] }), false],
+    "fully simulated": [report({}), false],
+    "known to fail": [report({ warnings: OFFLINE }, { status: "reverted" }), false],
+    "permission, spender not looked up": [report({ approvals: [grant()], warnings: ["contract facts unavailable for 1 address(es); rules that need them were skipped"] }), true],
+    "signed permission, no network": [lowPermit({ warnings: OFFLINE }), true],
+    "signed permission": [lowPermit({ warnings: [] }), false],
+    "cancelled permission, no network": [lowPermit({ warnings: OFFLINE, approvals: PERMIT.approvals.map((a) => ({ ...a, revocation: true })) }), false],
+    "sign-in, no network": [{ ...SIGN_IN, warnings: OFFLINE }, false],
+    "multisig, not simulated": [lowPermit({ approvals: [], warnings: OFFLINE, transaction: report({}, { status: "not_run" }) }), true],
+  };
+
+  // The extension's warning links to this report: both must judge alike.
+  const extension = createRequire(import.meta.url)(resolve(process.cwd(), "../extension/src/lib.js")) as { blindSpot(r: unknown): string };
+  it.each(Object.entries(cases))("%s", (_, [r, blind]) => {
+    expect(blindSpot(r) !== "").toBe(blind);
+    expect(blindSpot(r)).toBe(extension.blindSpot(r));
+  });
+
+  it("says so in the headline, unless there is something more useful to say", () => {
+    const medium = { ruleId: "TXS-PATTERN-009", title: "Odd call", severity: "medium", fingerprint: "a" };
+    expect(headline(report({ findings: [medium], warnings: OFFLINE }, { status: "not_run" }))).toBe("This request could not be fully checked.");
+    expect(headline(report({ approvals: [grant()], warnings: OFFLINE }, { status: "not_run" }))).toMatch(/^This lets 0x2222…2222 take an unlimited amount/);
+    expect(signatureHeadline(cases["multisig, not simulated"]![0] as SignatureReport)).toBe("This request could not be fully checked.");
+  });
+
+  it("does not call an empty list of transfers nothing when they could not be seen", () => {
+    expect(effects(report({}, NO_TRANSFERS)).known).toBe(false);
+    expect(effects(report({})).known).toBe(true);
+  });
+
+  it("recognizes them in the history", () => {
+    expect(isUnseen({ category: "low", simulationCompleteness: "none" })).toBe(true);
+    expect(isUnseen({ category: "low", simulationCompleteness: "partial" })).toBe(false);
+    expect(isUnseen({ category: "critical", simulationCompleteness: "none" })).toBe(false);
   });
 });
 

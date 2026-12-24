@@ -1,0 +1,17 @@
+html { background: var(--page); }
+/* Chrome sizes the popup to its content, so the width has to be set here. */
+body { width: 360px; background: radial-gradient(24rem 16rem at 0 0, rgb(28 74 68 / .6), transparent 70%), radial-gradient(18rem 14rem at 105% 100%, rgb(98 76 34 / .36), transparent 70%), var(--page); }
+header { display: flex; align-items: center; justify-content: space-between; padding: 14px 12px 12px 18px; }
+.gear { display: grid; place-items: center; width: 40px; height: 40px; padding: 0; border: 0; border-radius: 12px; background: transparent; color: var(--accent); cursor: pointer; }
+.gear:hover { background: rgb(255 255 255 / .08); }
+main { display: flex; flex-direction: column; gap: 20px; padding: 0 16px 18px; }
+main > section:not(.glass) { padding: 0 4px; }
+
+.state { padding: 18px 20px 20px; }
+.state h1 { font: 400 30px/1.08 var(--serif); letter-spacing: -.01em; text-wrap: balance; }
+.state p { margin-top: 8px; overflow-wrap: anywhere; }
+.state .btn { margin-top: 14px; min-height: 40px; }
+.state.off { border-color: rgb(255 255 255 / .24) rgb(var(--alert) / .4) rgb(var(--alert) / .3) rgb(255 255 255 / .16); background: linear-gradient(140deg, rgb(var(--alert) / .27), rgb(var(--alert) / .07) 48%, rgb(var(--alert) / .18)), rgb(10 12 16 / .86); }
+
+h2 { margin-bottom: 8px; font-size: 15px; font-weight: 600; }
+.hint { margin-top: 8px; color: var(--ink-3); font-size: 13px; line-height: 1.45; }

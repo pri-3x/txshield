@@ -1,9 +1,9 @@
 import { cleanup, render, screen } from "@testing-library/react";
 import axe from "axe-core";
 import { afterEach, describe, expect, it } from "vitest";
-import type { AnalysisStats, RiskReport } from "@txshield/sdk";
+import type { AnalysisPage, AnalysisStats, RiskReport } from "@txshield/sdk";
 import { SecurityReport, SignatureSecurityReport } from "@/components/report";
-import { describe as describeRow } from "@/components/AnalysesList";
+import { AnalysesList, describe as describeRow } from "@/components/AnalysesList";
 import { BarChart } from "@/components/BarChart";
 import { RiskDistribution } from "@/components/RiskDistribution";
 import type { SignatureReport } from "@txshield/sdk";
@@ -86,6 +86,32 @@ describe("SecurityReport", () => {
     expect(remaining).not.toMatch(/\bsafe\b/i);
   });
 
+  it("shows no score and no reassurance for a transaction nobody could simulate", async () => {
+    const unseen = {
+      ...fixture,
+      findings: [],
+      approvals: [],
+      risk: { score: 0, category: "low", confidence: "medium", contributions: [] },
+      verdict: "No significant risks detected by enabled checks.",
+      simulation: { ...fixture.simulation, status: "not_run", completeness: "none", revertReason: undefined },
+      warnings: ["no RPC endpoint is configured for this chain: offline analysis only (no contract checks, no simulation)"],
+    } as unknown as RiskReport;
+    const { container } = render(<SecurityReport report={unseen} />);
+    expect(screen.getByRole("heading", { name: "This request could not be fully checked." })).toBeTruthy();
+    expect(screen.getByText("The TxShield server is not connected to Ethereum, so it could not see what would leave the wallet.")).toBeTruthy();
+    expect(screen.getByRole("img", { name: "No score" })).toBeTruthy();
+    expect(screen.getByText("Not fully checked")).toBeTruthy();
+    expect(screen.getAllByText("Unknown, it was not simulated")).toHaveLength(3);
+    expect(container.textContent).not.toMatch(/No significant risks|Low risk|Nothing new/);
+    expect(await axeViolations(container)).toEqual([]);
+  });
+
+  it("keeps the score of a risky transaction that was not simulated", () => {
+    render(<SecurityReport report={{ ...fixture, simulation: undefined }} />);
+    expect(screen.getByText("Critical risk")).toBeTruthy();
+    expect(screen.getByText("The transaction could not be simulated, so TxShield could not see what would leave the wallet.")).toBeTruthy();
+  });
+
   it("uses no inline styles, which the CSP would block", () => {
     const { container } = render(<SecurityReport report={fixture} stored />);
     expect(container.querySelectorAll("[style]")).toHaveLength(0);
@@ -94,6 +120,19 @@ describe("SecurityReport", () => {
   it("has no detectable accessibility violations", async () => {
     const { container } = render(<SecurityReport report={fixture} />);
     expect(await axeViolations(container)).toEqual([]);
+  });
+});
+
+describe("AnalysesList", () => {
+  it("does not list an unseen transaction as low risk", () => {
+    const row = { id: "a", chainId: 1, kind: "native_transfer", to: fixture.transaction.to, category: "low", confidence: "medium", score: 0, findingCount: 0, analyzedAt: "2026-11-07T10:00:00Z" };
+    const page = (simulationCompleteness: string) => ({ items: [{ ...row, simulationCompleteness }], total: 1, limit: 1, offset: 0 }) as unknown as AnalysisPage;
+    const { rerender } = render(<AnalysesList page={page("none")} empty="" />);
+    expect(screen.getAllByText("Unchecked").length).toBeGreaterThan(0);
+    expect(screen.queryByText("Low")).toBeNull();
+    expect(screen.getByRole("img", { name: "No score" })).toBeTruthy();
+    rerender(<AnalysesList page={page("full")} empty="" />);
+    expect(screen.getAllByText("Low").length).toBeGreaterThan(0);
   });
 });
 

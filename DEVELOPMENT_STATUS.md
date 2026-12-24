@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-22. Engine phases 1-8 are complete, and so are product phases 1 (private, fast API for the browser extension) and 2 (signatures, batches, outside data sources). Nothing has been published. Older sections below describe the state at their own date; what is still open is under *Open items*, directly after this section.
+Last updated: 2026-12-24. Engine phases 1-8 are complete, and so are product phases 1 (private, fast API for the browser extension) and 2 (signatures, batches, outside data sources). Nothing has been published. Older sections below describe the state at their own date; what is still open is under *Open items*, directly after this section.
 
 ## Product Phase 2: signatures, batches, outside data (2026-12-22)
 
@@ -17,6 +17,9 @@ Last updated: 2026-12-22. Engine phases 1-8 are complete, and so are product pha
 | Dashboard: signature scanner and report, batches, links from the extension | `frontend/src/app/scan/`, `frontend/src/components/SignedMessage.tsx`, `src/lib/{handoff,checks,summary}.ts` | 84 unit tests; smoke; visual check at 360, 375 and 1280 px |
 | Fix (2026-12-23): a signed permission for a token contract that does not exist on the chain skipped the approval rules, so an unlimited permit to a blocklisted spender scored 8. It is now judged as if the contract exists (94), also inside a signed Safe transaction, and the report says the contract is missing | `internal/security/approvals/rules.go`, `internal/analyzer/{analyzer,signature}.go` | unit (fail without the fix); live |
 | Fix (2026-12-23): on chains that log native transfers (EIP-7708, Sepolia), the `anvil` and `rpc-trace` simulators reported an ETH send as an unknown token leaving the wallet (score 34, now 0), and `rpc-simulate` counted it twice on nodes that log it twice | `internal/simulator/events.go` | unit; integration on a local Amsterdam chain with all three simulators (all fail without the fix); live on Sepolia |
+| Fix (2026-12-23): the extension let a transaction through with "No significant risks detected" when the server could not simulate it (a drainer on an unconnected network scored 13), and a signed permission whose addresses could not be looked up (11 instead of 60). Both now stop with the reason, whatever the score or the threshold | `extension/src/{lib,content}.js` | unit (fail without the fix); end-to-end with a second chain the server does not know; live against mainnet and Sepolia |
+| Fix (2026-12-23): the dashboard called such a request "No significant risks detected" with a low score. The report now says what could not be checked and shows no score; the history and the overview cards say "Unchecked". The risk distribution still counts these reports as low | `frontend/src/lib/summary.ts`, `report.tsx`, `ScoreRing.tsx`, `AnalysesList.tsx`, `GlassStack.tsx` | unit, including that the dashboard and the extension judge 13 cases alike; axe, contrast and overflow in Chrome at six widths |
+| Extension redesign (2026-12-24): toolbar popup, settings page, warning, notices and icon in the dashboard's style. Fixed on the way: "Test connection" was refused by servers with install tokens; a website could replace the warning's font or make it invisible | `extension/src/{popup,options,theme,settings,content,lib}.*`, `extension/src/{icons,fonts}/` | 76 unit tests; 25 end-to-end checks; axe on every screen, and a page that tries both tricks, in Chrome for Testing |
 | Privacy fix: the sender could be stored as the target of a transaction to oneself | `internal/storage/analyses.go` | integration |
 
 Test results (local, 2026-12-23, Go 1.26.2, Node 22, Anvil 1.8.5, Postgres 15, Redis):
@@ -27,8 +30,8 @@ go test -race -count=1 ./...                  19 packages ok
 integration (Postgres + Redis + Anvil)        24 passed, 0 skipped
 OpenAPI, SDK types, scenario fixtures         no drift
 SDK                                           26 unit, 6 integration passed
-extension                                     62 unit, 19 end-to-end checks passed
-dashboard                                     84 unit passed; tsc and eslint clean
+extension                                     76 unit, 25 end-to-end checks passed
+dashboard                                     103 unit passed; tsc and eslint clean
 dashboard smoke                               21 checks with Postgres history, 19 without
 color contrast (WCAG AA needs 4.5:1)          lowest 5.1:1, measured 2026-12-23
 ```

@@ -87,44 +87,81 @@
 
   // --- DOM ---------------------------------------------------------------
 
+  // Only generic font names: a page could define a font called "Inter" or
+  // "Geist" whose letters are swapped, and the warning would then be drawn
+  // with it. The same reason for !important: the page may style our element.
   const CSS = `
-  :host { all: initial; }
+  :host { all: initial !important; }
   * { box-sizing: border-box; }
-  .backdrop { position: fixed; inset: 0; background: rgba(5,7,10,.72); display: flex; align-items: center; justify-content: center; padding: 16px; z-index: 2147483647; font: 14px/1.5 Inter, ui-sans-serif, system-ui, -apple-system, "Segoe UI", Roboto, sans-serif; color: #E6EAF0; }
-  .card { width: 100%; max-width: 460px; max-height: calc(100vh - 32px); overflow: auto; background: #12161D; border: 1px solid #262E3A; border-radius: 16px; box-shadow: 0 24px 64px rgba(0,0,0,.5); }
-  .band { display: flex; align-items: center; gap: 10px; padding: 10px 18px; font-size: 12px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; }
-  .band.critical { background: #3A1418; color: #FF8A80; }
-  .band.high, .band.elevated { background: #3A1F12; color: #FFA77A; }
-  .band.moderate { background: #3A2A0C; color: #FFC266; }
-  .band.low, .band.error { background: #1E2633; color: #B4BECC; }
-  .score { margin-left: auto; font-variant-numeric: tabular-nums; }
-  .body { padding: 16px 18px 18px; display: flex; flex-direction: column; gap: 14px; }
-  h2 { margin: 0; font-size: 18px; line-height: 1.35; font-weight: 700; color: #E6EAF0; }
-  h3 { margin: 0 0 6px; font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase; color: #9AA4B2; }
-  ul { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 6px; }
-  .asset { display: flex; justify-content: space-between; gap: 10px; padding: 8px 10px; border-radius: 10px; background: #181E27; border: 1px solid #262E3A; }
-  .asset.out .amt { color: #FF8A80; }
-  .asset.in .amt { color: #6EE7A0; }
-  .amt { font-weight: 600; font-variant-numeric: tabular-nums; }
-  .tag { font-size: 11px; color: #9AA4B2; white-space: nowrap; }
-  .muted { color: #9AA4B2; font-size: 12px; }
-  .mono { font-family: "JetBrains Mono", ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
-  .reason { display: flex; gap: 8px; align-items: baseline; }
-  .sev { flex: none; font-size: 10px; font-weight: 700; letter-spacing: .05em; text-transform: uppercase; padding: 1px 6px; border-radius: 5px; background: #1E2633; color: #B4BECC; }
-  .sev.critical { background: #3A1418; color: #FF8A80; } .sev.high { background: #3A1F12; color: #FFA77A; } .sev.medium { background: #3A2A0C; color: #FFC266; }
-  .nothing { padding: 8px 10px; border-radius: 10px; border: 1px dashed #3A4352; color: #C1C9D4; }
-  label.ack { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; color: #C1C9D4; cursor: pointer; }
-  input[type=checkbox] { width: 16px; height: 16px; margin-top: 2px; accent-color: #E5484D; }
-  .actions { display: flex; gap: 8px; flex-wrap: wrap; }
-  button { font: 600 14px Inter, ui-sans-serif, system-ui, sans-serif; height: 44px; padding: 0 16px; border-radius: 10px; cursor: pointer; flex: 1 1 160px; }
-  button.reject { background: #E6EAF0; color: #0B0E13; border: 0; }
-  button.reject:hover { background: #FFFFFF; }
-  button.continue { background: transparent; color: #C1C9D4; border: 1px solid #3A4352; }
-  button.continue:disabled { opacity: .45; cursor: not-allowed; }
-  button:focus-visible, a:focus-visible, input:focus-visible { outline: 2px solid #8FC0FF; outline-offset: 2px; }
-  a { color: #8FC0FF; }
-  .brand { display: flex; align-items: center; gap: 6px; }
-  .toast { position: fixed; right: 16px; bottom: 16px; max-width: 360px; background: #12161D; color: #E6EAF0; border: 1px solid #262E3A; border-radius: 12px; padding: 12px 14px; font: 13px/1.45 Inter, ui-sans-serif, system-ui, sans-serif; box-shadow: 0 12px 32px rgba(0,0,0,.45); z-index: 2147483647; }
+  .low, .error { --tone: 176 188 192; --tone-ink: #dfe5e6; --tint: .35; }
+  .moderate { --tone: 240 196 58; --tone-ink: #fbdf85; --tint: .75; }
+  .elevated { --tone: 240 142 54; --tone-ink: #ffc592; --tint: .9; }
+  .high { --tone: 242 92 40; --tone-ink: #ffb79c; --tint: 1; }
+  .critical { --tone: 240 42 78; --tone-ink: #ffb6c1; --tint: 1.25; }
+
+  .backdrop { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(4 6 8 / .78); color: #ccd3d5; font: 15px/1.5 system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  .card { display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: calc(100vh - 32px); overflow: hidden; border: 1px solid; border-color: rgb(255 255 255 / .26) rgb(var(--tone) / .42) rgb(var(--tone) / .32) rgb(255 255 255 / .18); border-radius: 24px; background: linear-gradient(160deg, rgb(var(--tone) / calc(.26 * var(--tint))), rgb(var(--tone) / calc(.05 * var(--tint))) 46%, rgb(var(--tone) / calc(.1 * var(--tint)))), #0c0f13; box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 40px 120px -30px rgb(var(--tone) / calc(.5 * var(--tint))), 0 24px 64px rgb(0 0 0 / .6); }
+  .scroll { min-height: 0; overflow: auto; padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 18px; }
+  .brand { display: flex; align-items: center; gap: 9px; color: #f4f7f5; font-size: 14px; letter-spacing: .05em; }
+  .brand b { font-weight: 700; }
+  .where { margin-left: auto; color: #ccd3d5; font-size: 13px; letter-spacing: 0; text-align: right; }
+
+  .verdict { display: flex; align-items: flex-start; gap: 18px; }
+  .verdict > div:first-child { flex: 1; min-width: 0; }
+  h2 { margin: 0; color: #f4f7f5; font-size: 22px; line-height: 1.27; font-weight: 600; letter-spacing: -.012em; overflow-wrap: anywhere; }
+  h3 { margin: 0 0 8px; color: #f4f7f5; font-size: 14px; font-weight: 600; }
+  p { margin: 0; overflow-wrap: anywhere; }
+  .verdict p { margin-top: 10px; }
+  .score { flex: none; display: flex; flex-direction: column; align-items: center; width: 92px; color: var(--tone-ink); font-size: 13px; font-weight: 600; line-height: 1.3; text-align: center; }
+  .ring { position: relative; display: grid; place-items: center; width: 84px; height: 84px; margin-bottom: 8px; }
+  .ring svg { position: absolute; inset: 0; transform: rotate(-90deg); }
+  .ring circle { fill: none; stroke-width: 8; stroke: rgb(255 255 255 / .16); }
+  .ring circle.on { stroke: rgb(var(--tone)); }
+  .ring b { color: #f4f7f5; font-size: 28px; font-weight: 600; line-height: 1; letter-spacing: -.02em; font-variant-numeric: tabular-nums; }
+  .ring small { display: block; margin-top: 3px; color: #ccd3d5; font-size: 11px; font-weight: 400; letter-spacing: 0; }
+
+  ul { margin: 0; padding: 0; list-style: none; }
+  .rows { border: 1px solid rgb(255 255 255 / .12); border-radius: 14px; background: rgb(255 255 255 / .045); }
+  .rows li { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 10px 14px; }
+  .rows li + li { border-top: 1px solid rgb(255 255 255 / .09); }
+  .amt { min-width: 0; color: #f4f7f5; font-weight: 600; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+  .out .amt { color: var(--tone-ink); }
+  .tag { flex: none; color: #a3adb0; font-size: 13px; }
+  .mono { font-family: monospace; font-size: 13px; }
+  .nothing { padding: 10px 14px; border: 1px dashed rgb(255 255 255 / .26); border-radius: 14px; color: #f4f7f5; font-weight: 600; }
+  .why { display: grid; gap: 8px; }
+  .why li { display: grid; grid-template-columns: 68px 1fr; gap: 10px; align-items: baseline; color: #f4f7f5; }
+  .sev { justify-self: start; padding: 1px 9px; border-radius: 999px; color: var(--tone-ink); background: rgb(var(--tone) / .16); box-shadow: inset 0 0 0 1px rgb(var(--tone) / .42); font-size: 12px; font-weight: 600; text-transform: capitalize; }
+  .fine { color: #a3adb0; font-size: 13px; line-height: 1.45; }
+  a { color: #7fe3cf; }
+
+  .decide { flex: none; display: grid; gap: 14px; padding: 16px 22px 20px; border-top: 1px solid rgb(255 255 255 / .12); background: rgb(4 6 9 / .5); }
+  .ack { display: flex; gap: 10px; align-items: flex-start; color: #f4f7f5; font-size: 14px; cursor: pointer; }
+  .ack input { flex: none; width: 18px; height: 18px; margin: 1px 0 0; accent-color: #f4f7f5; cursor: pointer; }
+  .actions { display: flex; flex-wrap: wrap; gap: 10px; }
+  button { flex: 1 1 160px; min-height: 46px; padding: 0 18px; border-radius: 999px; font: 600 15px system-ui, sans-serif; cursor: pointer; }
+  .reject { border: 1px solid #fff; background: #f4f7f5; color: #07090c; }
+  .reject:hover { background: #fff; }
+  .continue { border: 1px solid rgb(255 255 255 / .26); background: rgb(255 255 255 / .07); color: #f4f7f5; }
+  .continue:hover:not(:disabled) { border-color: rgb(255 255 255 / .5); }
+  .continue:disabled { color: #a3adb0; border-color: rgb(255 255 255 / .12); background: transparent; cursor: not-allowed; }
+  :focus-visible { outline: 2px solid #7fe3cf; outline-offset: 2px; }
+
+  .toast { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: flex; align-items: flex-start; gap: 11px; max-width: min(380px, calc(100vw - 32px)); padding: 13px 18px 13px 14px; border: 1px solid; border-color: rgb(255 255 255 / .24) rgb(255 255 255 / .12) rgb(255 255 255 / .08) rgb(255 255 255 / .16); border-radius: 18px; background: linear-gradient(135deg, rgb(255 255 255 / .1), transparent 50%), #10151a; box-shadow: 0 18px 44px rgb(0 0 0 / .5); color: #f4f7f5; font: 14px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+  .toast svg { flex: none; }
+  .busy svg { animation: pulse 1.2s ease-in-out infinite alternate; }
+  @keyframes pulse { to { opacity: .4; } }
+
+  @media (max-width: 440px) {
+    .scroll { padding: 16px 16px 18px; }
+    .decide { padding: 14px 16px 16px; }
+    .verdict { flex-direction: column-reverse; gap: 14px; }
+    .score { flex-direction: row; width: auto; gap: 12px; font-size: 15px; }
+    .ring { width: 64px; height: 64px; margin: 0; }
+    .ring b { font-size: 22px; }
+    .ring small { display: none; }
+  }
+  @media (prefers-reduced-motion: reduce) { .busy svg { animation: none; } }
   `;
 
   let sheet = null;
@@ -147,30 +184,55 @@
     return e;
   }
 
-  function shield() {
-    const ns = "http://www.w3.org/2000/svg";
-    const svg = document.createElementNS(ns, "svg");
-    svg.setAttribute("width", "16");
-    svg.setAttribute("height", "16");
-    svg.setAttribute("viewBox", "0 0 24 24");
-    svg.setAttribute("aria-hidden", "true");
-    const p = document.createElementNS(ns, "path");
-    p.setAttribute("d", "M12 2.5 4 5.5v6c0 4.7 3.3 8.6 8 10 4.7-1.4 8-5.3 8-10v-6l-8-3Z");
-    p.setAttribute("fill", "none");
-    p.setAttribute("stroke", "currentColor");
-    p.setAttribute("stroke-width", "2");
-    svg.appendChild(p);
-    return svg;
+  function svg(tag, attrs, children) {
+    const e = document.createElementNS("http://www.w3.org/2000/svg", tag);
+    for (const [k, v] of Object.entries(attrs)) e.setAttribute(k, v);
+    (children || []).forEach((c) => e.appendChild(c));
+    return e;
+  }
+
+  const logo = () =>
+    svg("svg", { width: 18, height: 20, viewBox: "0 0 24 27", "aria-hidden": "true" }, [
+      svg("path", { d: "M12 .75 1.25 4.6v8.4c0 6.3 4.3 10.9 10.75 13.2 6.45-2.3 10.75-6.9 10.75-13.2V4.6L12 .75Z", fill: "#f4f7f5" }),
+      svg("path", { d: "M6.25 10.5h11.5", stroke: "#07090c", "stroke-width": 2.4 }),
+      svg("path", { d: "M6.25 15.25h6.5", stroke: "#2f9c8d", "stroke-width": 2.4 }),
+    ]);
+
+  /** 0 to 100 as five arcs, one per risk band, like the dashboard. No score (null) leaves them empty. */
+  function scoreRing(score, label) {
+    const GAP = 2;
+    const arc = (from, length, cls) => svg("circle", { cx: 50, cy: 50, r: 46, pathLength: 100, "stroke-dasharray": `${length} 100`, "stroke-dashoffset": -from, class: cls });
+    const arcs = [];
+    for (let band = 0; band < 5; band++) {
+      const from = band * 20 + GAP / 2;
+      arcs.push(arc(from, 20 - GAP, ""));
+      const filled = Math.min(20 - GAP, (score || 0) - from);
+      if (filled > 0) arcs.push(arc(from, filled, "on"));
+    }
+    const box = el("div", "score");
+    const ring = el("div", "ring");
+    ring.appendChild(svg("svg", { viewBox: "0 0 100 100", "aria-hidden": "true" }, arcs));
+    const number = el("b", "", score === null ? "?" : String(score));
+    if (score !== null) number.appendChild(el("small", "", " of 100"));
+    ring.appendChild(number);
+    box.appendChild(ring);
+    box.appendChild(el("span", "", label));
+    return box;
+  }
+
+  function notice(text, cls) {
+    const t = el("div", cls);
+    t.setAttribute("role", "status");
+    t.appendChild(logo());
+    t.appendChild(el("span", "", text));
+    return t;
   }
 
   let checking = null;
   function showChecking(noun) {
     hideChecking();
     checking = mount();
-    const t = el("div", "toast");
-    t.setAttribute("role", "status");
-    t.textContent = `TxShield is checking this ${noun || "request"}…`;
-    checking.shadow.appendChild(t);
+    checking.shadow.appendChild(notice(`TxShield is checking this ${noun || "request"}…`, "toast busy"));
     // The frame that asked may be gone before it can take the notice down.
     checking.timer = setTimeout(hideChecking, 15000);
   }
@@ -183,15 +245,21 @@
 
   function toast(text) {
     const m = mount();
-    const t = el("div", "toast");
-    t.setAttribute("role", "status");
-    t.textContent = text;
-    m.shadow.appendChild(t);
+    m.shadow.appendChild(notice(text, "toast"));
     setTimeout(() => m.host.remove(), Math.max(6000, text.length * 60));
   }
 
+  function section(title, items, cls) {
+    const sec = el("section");
+    sec.appendChild(el("h3", "", title));
+    const ul = el("ul", cls);
+    items.forEach((li) => ul.appendChild(li));
+    sec.appendChild(ul);
+    return sec;
+  }
+
   function assetRow(a, dir) {
-    const li = el("li", `asset ${dir}`);
+    const li = el("li", dir);
     li.appendChild(el("span", "amt", `${dir === "out" ? "−" : "+"}${a.label}${a.unverified ? "*" : ""}`));
     if (a.entireBalance) li.appendChild(el("span", "tag", "entire balance"));
     else if (a.address) li.appendChild(el("span", "tag mono", lib.shortHex(a.address)));
@@ -212,80 +280,81 @@
       backdrop.appendChild(card);
       shadow.appendChild(backdrop);
 
-      const tone = vm.error ? "error" : vm.category;
-      const band = el("div", `band ${tone}`);
-      const brand = el("span", "brand");
-      brand.appendChild(shield());
-      brand.appendChild(el("span", "", vm.error ? "TxShield · check failed" : `TxShield · ${vm.categoryLabel}`));
-      band.appendChild(brand);
-      if (!vm.error) band.appendChild(el("span", "score", `${vm.score}/100`));
-      card.appendChild(band);
-
-      const body = el("div", "body");
+      // A low score says nothing when the request was not fully checked.
+      const noScore = vm.error || (vm.unchecked && vm.category === "low");
+      card.classList.add(vm.error ? "error" : vm.category);
+      const body = el("div", "scroll");
       card.appendChild(body);
+
+      const brand = el("div", "brand");
+      brand.appendChild(logo());
+      const name = el("span");
+      name.appendChild(el("b", "", "TX"));
+      name.appendChild(document.createTextNode("SHIELD"));
+      brand.appendChild(name);
+      if (!vm.error) brand.appendChild(el("span", "where", `${vm.targetLabel} · ${vm.chainName}`));
+      body.appendChild(brand);
+
+      const verdict = el("div", "verdict");
+      const says = el("div");
       const title = el("h2", "", vm.error ? `This ${vm.noun || "request"} could not be checked` : vm.headline);
       title.id = "txs-title";
-      body.appendChild(title);
-      const desc = el("p", "muted", vm.error ? vm.error : `${vm.chainName} · ${vm.targetLabel}`);
-      desc.id = "txs-desc";
-      desc.style.margin = "0";
-      body.appendChild(desc);
-      if (vm.frame) body.appendChild(el("p", "muted", `Asked by a page embedded in this one: ${vm.frame === "null" ? "a sandboxed frame" : vm.frame}`));
-      if (vm.description) body.appendChild(el("p", "", vm.description));
+      says.appendChild(title);
+      const more = vm.error || vm.unchecked || vm.description;
+      if (more) says.appendChild(el("p", "", more));
+      if (vm.unchecked && vm.description) says.appendChild(el("p", "", vm.description));
+      if (vm.frame) says.appendChild(el("p", "", `Asked by a page embedded in this one: ${vm.frame === "null" ? "a sandboxed frame" : vm.frame}`));
+      says.id = "txs-desc";
+      verdict.appendChild(says);
+      verdict.appendChild(scoreRing(noScore ? null : vm.score, vm.error ? "Not checked" : noScore ? "Not fully checked" : vm.categoryLabel));
+      body.appendChild(verdict);
 
       if (!vm.error) {
         if (vm.simulated) {
-          if (vm.sends.length) {
-            const sec = el("section");
-            sec.appendChild(el("h3", "", vm.sendsTitle || "You send"));
-            const ul = el("ul");
-            vm.sends.slice(0, 6).forEach((a) => ul.appendChild(assetRow(a, "out")));
-            sec.appendChild(ul);
-            body.appendChild(sec);
-          }
-          if (vm.receives.length) {
-            const sec = el("section");
-            sec.appendChild(el("h3", "", vm.receivesTitle || "You receive"));
-            const ul = el("ul");
-            vm.receives.slice(0, 6).forEach((a) => ul.appendChild(assetRow(a, "in")));
-            sec.appendChild(ul);
-            body.appendChild(sec);
-          } else if (vm.receivesNothing) {
-            body.appendChild(el("div", "nothing", vm.kind === "signature" ? "You get nothing back." : "You receive nothing."));
-          }
-          if (vm.recipients.length) body.appendChild(el("p", "muted", `Assets go to ${vm.recipients.join(", ")}.`));
-        } else {
-          body.appendChild(el("p", "muted", vm.notSimulatedReason));
+          if (vm.sends.length) body.appendChild(section(vm.sendsTitle || "You send", vm.sends.slice(0, 6).map((a) => assetRow(a, "out")), "rows"));
+          if (vm.receives.length) body.appendChild(section(vm.receivesTitle || "You receive", vm.receives.slice(0, 6).map((a) => assetRow(a, "in")), "rows"));
+          else if (vm.receivesNothing) body.appendChild(el("p", "nothing", vm.kind === "signature" ? "You get nothing back." : "You receive nothing."));
+          if (vm.recipients.length) body.appendChild(el("p", "fine", `Assets go to ${vm.recipients.join(", ")}.`));
+        } else if (!vm.unchecked) {
+          body.appendChild(el("p", "fine", vm.notSimulatedReason));
         }
         if (vm.permissions.length) {
-          const sec = el("section");
-          sec.appendChild(el("h3", "", "You allow"));
-          const ul = el("ul");
-          vm.permissions.forEach((p) => {
-            const li = el("li", "asset out");
+          const rows = vm.permissions.map((p) => {
+            const li = el("li", "out");
             li.appendChild(el("span", "amt", `${p.spender} to take ${p.what}`));
             if (p.signed) li.appendChild(el("span", "tag", "signature"));
-            ul.appendChild(li);
+            return li;
           });
-          sec.appendChild(ul);
-          body.appendChild(sec);
+          body.appendChild(section("You allow", rows, "rows"));
         }
         if (vm.reasons.length) {
-          const sec = el("section");
-          sec.appendChild(el("h3", "", "Why"));
-          const ul = el("ul");
-          vm.reasons.forEach((r) => {
-            const li = el("li", "reason");
-            li.appendChild(el("span", `sev ${r.severity}`, r.severity));
+          const rows = vm.reasons.map((r) => {
+            const li = el("li");
+            // "medium" is drawn like moderate risk, "info" and "low" without a colour.
+            li.appendChild(el("span", `sev ${r.severity === "medium" ? "moderate" : /^(high|critical)$/.test(r.severity) ? r.severity : "low"}`, r.severity));
             li.appendChild(el("span", "", r.count > 1 ? `${r.title} (×${r.count})` : r.title));
-            ul.appendChild(li);
+            return li;
           });
-          sec.appendChild(ul);
-          body.appendChild(sec);
+          body.appendChild(section("Why", rows, "why"));
         }
-        if (vm.recommendation) body.appendChild(el("p", "", vm.recommendation));
+        if (vm.recommendation) body.appendChild(section("What to do", [el("li", "", vm.recommendation)], ""));
       }
 
+      const foot = el("p", "fine");
+      if (vm.anyUnverified) foot.appendChild(document.createTextNode("* token name and decimals reported by the token contract, unverified. "));
+      foot.appendChild(document.createTextNode(vm.disclaimer || "TxShield checks are heuristics and not exhaustive."));
+      if (vm.reportUrl) {
+        const a = el("a", "", "Full report");
+        a.href = vm.reportUrl;
+        a.target = "_blank";
+        a.rel = "noopener noreferrer";
+        foot.appendChild(document.createTextNode(" "));
+        foot.appendChild(a);
+      }
+      body.appendChild(foot);
+
+      // The buttons stay in view however long the warning is.
+      const decide = el("div", "decide");
       const severe = !vm.error && (vm.category === "critical" || vm.category === "high");
       const reject = el("button", "reject", "Reject");
       reject.type = "button";
@@ -297,28 +366,15 @@
         box.type = "checkbox";
         label.appendChild(box);
         label.appendChild(el("span", "", "I understand the risk and still want to open my wallet."));
-        body.appendChild(label);
+        decide.appendChild(label);
         cont.disabled = true;
         box.addEventListener("change", () => (cont.disabled = !box.checked));
       }
       const actions = el("div", "actions");
       actions.appendChild(reject);
       actions.appendChild(cont);
-      body.appendChild(actions);
-
-      const foot = el("p", "muted");
-      foot.style.margin = "0";
-      if (vm.anyUnverified) foot.appendChild(document.createTextNode("* token name and decimals reported by the token contract, unverified. "));
-      if (vm.reportUrl) {
-        const a = el("a", "", "Full report");
-        a.href = vm.reportUrl;
-        a.target = "_blank";
-        a.rel = "noopener noreferrer";
-        foot.appendChild(a);
-        foot.appendChild(document.createTextNode(". "));
-      }
-      foot.appendChild(document.createTextNode(vm.disclaimer || "TxShield checks are heuristics and not exhaustive."));
-      body.appendChild(foot);
+      decide.appendChild(actions);
+      card.appendChild(decide);
 
       function done(decision) {
         document.removeEventListener("keydown", onKey, true);
