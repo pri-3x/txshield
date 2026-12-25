@@ -45,6 +45,7 @@ var builtinSpecs = []spec{
 	{standard: StdERC20or721, sig: "approve(address spender, uint256 amountOrTokenId)"},
 	{standard: StdERC20or721, sig: "transferFrom(address from, address to, uint256 amountOrTokenId)"},
 	{standard: StdERC20, sig: "increaseAllowance(address spender, uint256 addedValue)"},
+	{standard: StdERC20, sig: "increaseApproval(address spender, uint256 addedValue)"}, // its older name, still used by LINK
 	{standard: StdERC20, sig: "decreaseAllowance(address spender, uint256 subtractedValue)"},
 	{standard: StdERC721, sig: "safeTransferFrom(address from, address to, uint256 tokenId)"},
 	{standard: StdERC721, sig: "safeTransferFrom(address from, address to, uint256 tokenId, bytes data)"},

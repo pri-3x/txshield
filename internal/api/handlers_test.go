@@ -408,7 +408,7 @@ func TestApprovalsCapsCurrentStateReads(t *testing.T) {
 	if withState != maxCurrentStateReads || !strings.Contains(strings.Join(out.Warnings, " "), "first 20 of 30") {
 		t.Fatalf("withState=%d warnings=%q", withState, out.Warnings)
 	}
-	if n := calls.Load(); n > maxCurrentStateReads {
+	if n := calls.Load(); n > maxCurrentStateReads+2 { // and the token's symbol and decimals, once
 		t.Fatalf("%d eth_call reads for one request", n)
 	}
 }

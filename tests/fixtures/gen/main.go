@@ -255,12 +255,12 @@ func scenarios() []fixtures.Scenario {
 		},
 		{
 			Name: "benign-unlimited-approval-known-router", Kind: "benign", FalsePositiveCase: true,
-			Description: "Unlimited approval to an allowlisted router is reported (exposure) but stays in the moderate band, not high.",
+			Description: "Unlimited approval to a well-known router is still reported (exposure), but does not stop the request.",
 			Tx:          tx(usdc, "0", cd("approve(address,uint256)", uniV2, maxU256)),
 			Contracts:   []models.ContractInfo{contract(usdc, "erc20"), contract(uniV2)},
 			Reputation:  []models.ReputationRecord{rep(uniV2, models.ReputationAllowed), rep(usdc, models.ReputationAllowed)},
 			Simulation:  success(nil, nil, nil),
-			Expect:      fixtures.Expect{Rules: []string{"TXS-APPROVAL-001"}, AbsentRules: []string{"TXS-APPROVAL-005", "TXS-APPROVAL-006"}, MinScore: 20, MaxScore: 39, Category: models.RiskModerate},
+			Expect:      fixtures.Expect{Rules: []string{"TXS-APPROVAL-001"}, AbsentRules: []string{"TXS-APPROVAL-005", "TXS-APPROVAL-006"}, MinScore: 5, MaxScore: 19, Category: models.RiskLow},
 		},
 	}
 }

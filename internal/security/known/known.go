@@ -1,0 +1,208 @@
+// Package known lists the contracts of widely used applications, so that
+// ordinary use of them is not reported like a request from a stranger.
+//
+// The list never clears a request. It only lowers the findings that are about
+// not knowing the other side: who gets a permission, or where a deposit goes.
+// Everything else, such as a blocklisted address or tokens that go to someone
+// else, is judged as usual.
+//
+// Every address was compared with the contract name in its published source
+// code (Sourcify) on 2026-12-25. Add one only after checking it the same way
+// and in the application's own documentation.
+package known
+
+import (
+	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/crypto"
+
+	"github.com/pri-3x/txshield/internal/security/core"
+	"github.com/pri-3x/txshield/internal/security/reputation"
+	"github.com/pri-3x/txshield/pkg/interfaces"
+	"github.com/pri-3x/txshield/pkg/models"
+)
+
+// Contract says what a known contract is for.
+type Contract struct {
+	// Name is what people call it.
+	Name string
+	// Spender: applications ask for lasting token permissions for it, and it
+	// moves tokens only when their owner calls it or signs for it.
+	Spender bool
+	// Deposits: it takes assets and keeps the books itself, so nothing comes
+	// back to the wallet in the same transaction (repaying a loan, bridging).
+	Deposits bool
+	// Bridge: what was deposited arrives on another network.
+	Bridge bool
+}
+
+const ethereum = 1
+
+var contracts = map[uint64]map[common.Address]Contract{ethereum: byAddress(raw)}
+
+// raw keeps the addresses as written, so that a test can verify their checksums.
+var raw = map[string]Contract{
+	// Uniswap
+	"0x000000000022D473030F116dDEE9F6B43aC78BA3": {Name: "Uniswap's Permit2", Spender: true},
+	"0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D": {Name: "Uniswap", Spender: true},
+	"0xE592427A0AEce92De3Edee1F18E0157C05861564": {Name: "Uniswap", Spender: true},
+	"0x68b3465833fb72A70ecDF485E0e4C7bD8665Fc45": {Name: "Uniswap", Spender: true},
+	"0x3fC91A3afd70395Cd496C647d5a6CC9D4B2b7FAD": {Name: "Uniswap", Spender: true},
+	"0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af": {Name: "Uniswap", Spender: true},
+	"0xC36442b4a4522E871399CD717aBDD847Ab11FE88": {Name: "Uniswap", Spender: true},
+	"0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e": {Name: "Uniswap", Spender: true},
+	// UniswapX takes tokens by a signed order whose terms TxShield does
+	// not read, so it is only named, not trusted with a permission.
+	"0x6000da47483062A0D734Ba3dc7576Ce6A0B645C4": {Name: "UniswapX"},
+	"0x00000011F84B9aa48e5f8aA8B9897600006289Be": {Name: "UniswapX"},
+	// The same goes for signed orders at 1inch and the old 0x contract.
+	"0x1111111254EEB25477B68fb85Ed929f73A960582": {Name: "1inch"},
+	"0x111111125421cA6dc452d289314280a0f8842A65": {Name: "1inch"},
+	"0xDef1C0ded9bec7F1a1670819833240f027b25EfF": {Name: "0x"},
+	// Other exchanges
+	"0x0000000000001fF3684f28c67538d4D072C22734": {Name: "0x", Spender: true},
+	"0xC92E8bdf79f0507f65a392b0ab4667716BFE0110": {Name: "CoW Swap", Spender: true},
+	"0xbA3cB449bD2B4ADddBc894D8697F5170800EAdeC": {Name: "CoW Swap", Deposits: true},
+	"0x40A50cf069e992AA4536211B23F286eF88752187": {Name: "CoW Swap", Deposits: true},
+	"0x881D40237659C251811CEC9c364ef91dC08D300C": {Name: "MetaMask Swaps", Spender: true},
+	// OpenSea
+	"0x1E0049783F008A0085193E00003D00cd54003c71": {Name: "OpenSea", Spender: true},
+	"0x00000000000000ADc04C56Bf30aC9d3c0aAF14dC": {Name: "OpenSea"},
+	"0x0000000000000068F116a894984e2DB1123eB395": {Name: "OpenSea"},
+	// Lending
+	"0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2": {Name: "Aave", Spender: true, Deposits: true},
+	"0x7d2768dE32b0b80b7a3454c06BdAc94A69DDc7A9": {Name: "Aave", Spender: true, Deposits: true},
+	"0xd01607c3C5eCABa394D8be377a08590149325722": {Name: "Aave", Spender: true, Deposits: true},
+	"0xA434D495249abE33E031Fe71a969B81f3c07950D": {Name: "Aave", Spender: true, Deposits: true},
+	"0x893411580e590D62dDBca8a703d61Cc4A8c7b2b9": {Name: "Aave", Spender: true, Deposits: true},
+	"0xC13e21B648A5Ee794902342038FF3aDAB66BE987": {Name: "Spark", Spender: true, Deposits: true},
+	// Staking and wrapping
+	"0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84": {Name: "Lido"},
+	"0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0": {Name: "Lido", Spender: true},
+	"0x889edC2eDab5f40e902b864aD4d7AdE8E412F9B1": {Name: "Lido", Spender: true},
+	"0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2": {Name: "WETH"},
+	// Bridges
+	"0x4cD00E387622C35bDDB9b4c962C136462338BC31": {Name: "Relay", Spender: true, Deposits: true, Bridge: true},
+	"0xa5F565650890fBA1824Ee0F21EbBbF660a179934": {Name: "Relay"},
+	"0xBd3fa81B58Ba92a82136038B25aDec7066af3155": {Name: "Circle's bridge", Spender: true, Deposits: true, Bridge: true},
+	"0x28b5a0e9C621a5BadaA536219b3a228C8168cf5d": {Name: "Circle's bridge", Spender: true, Deposits: true, Bridge: true},
+	"0x4Dbd4fc535Ac27206064B68FfCf827b0A60BAB3f": {Name: "the Arbitrum bridge", Deposits: true, Bridge: true},
+	"0x72Ce9c846789fdB6fC1f34aC4AD25Dd9ef7031ef": {Name: "the Arbitrum bridge", Spender: true, Deposits: true, Bridge: true},
+	"0x99C9fc46f92E8a1c0deC1b1747d010903E884bE1": {Name: "the Optimism bridge", Spender: true, Deposits: true, Bridge: true},
+	"0x3154Cf16ccdb4C6d922629664174b904d80F2C35": {Name: "the Base bridge", Spender: true, Deposits: true, Bridge: true},
+	"0x49048044D57e1C92A77f79988d21Fa8fAF74E97e": {Name: "the Base bridge", Deposits: true, Bridge: true},
+	"0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5": {Name: "Across", Spender: true},
+	"0xeF4fB24aD0916217251F553c0596F8Edc630EB66": {Name: "deBridge", Spender: true},
+	"0x0439e60F02a8900a951603950d8D4527f400C3f1": {Name: "MetaMask's bridge", Spender: true},
+}
+
+func byAddress(in map[string]Contract) map[common.Address]Contract {
+	out := make(map[common.Address]Contract, len(in))
+	for a, c := range in {
+		out[common.HexToAddress(a)] = c
+	}
+	return out
+}
+
+// Name returns what people call the contract at addr, or "".
+func Name(chainID uint64, addr common.Address) string { return contracts[chainID][addr].Name }
+
+// Lookup returns the contract at addr, unless a reputation source warns about
+// it: a list may know of a break-in that this one does not.
+func Lookup(ac *interfaces.AnalysisContext, addr common.Address) (Contract, bool) {
+	c, ok := contracts[ac.Tx.ChainID][addr]
+	if !ok {
+		return Contract{}, false
+	}
+	switch reputation.Effective(ac.Reputation[addr]) {
+	case models.ReputationBlocked, models.ReputationSuspicious:
+		return Contract{}, false
+	}
+	return c, true
+}
+
+// payIns lists the functions with which people pay into the applications
+// above, and the arguments that say on whose behalf or to whom. Those must be
+// the sender: the call that repays your loan can repay a stranger's, and a
+// bridge can pay out to one. A function that is not listed is judged as usual.
+//
+// Left out on purpose: functions whose arguments can sell the deposit for next
+// to nothing (Across, deBridge) or hide the recipient (MetaMask's bridge).
+var payIns = map[[4]byte][]int{}
+
+func init() {
+	for sig, sender := range map[string][]int{
+		// Aave and Spark
+		"supply(address,uint256,address,uint16)":                                           {2},
+		"supplyWithPermit(address,uint256,address,uint16,uint256,uint8,bytes32,bytes32)":   {2},
+		"deposit(address,uint256,address,uint16)":                                          {2},
+		"withdraw(address,uint256,address)":                                                {2},
+		"repay(address,uint256,uint256,address)":                                           {3},
+		"repayWithPermit(address,uint256,uint256,address,uint256,uint8,bytes32,bytes32)":   {3},
+		"repayWithATokens(address,uint256,uint256)":                                        {},
+		"depositETH(address,address,uint16)":                                               {1},
+		"withdrawETH(address,uint256,address)":                                             {2},
+		"withdrawETHWithPermit(address,uint256,address,uint256,uint8,bytes32,bytes32)":     {2},
+		"repayETH(address,uint256,address)":                                                {2},
+		"repayETH(address,uint256,uint256,address)":                                        {3},
+		"createOrder((address,address,uint256,uint256,bytes32,uint256,uint32,bool,int64))": {1}, // CoW Swap, selling ETH
+		"depositNative(address,bytes32)":                                                   {0}, // Relay
+		"depositErc20(address,address,uint256,bytes32)":                                    {0},
+		"depositErc20(address,address,bytes32)":                                            {0},
+		"depositForBurn(uint256,uint32,bytes32,address)":                                   {2}, // Circle
+		"depositForBurn(uint256,uint32,bytes32,address,bytes32,uint256,uint32)":            {2},
+		"depositEth()": {}, // Arbitrum
+		"outboundTransfer(address,address,uint256,uint256,uint256,bytes)":                     {1},
+		"outboundTransferCustomRefund(address,address,address,uint256,uint256,uint256,bytes)": {1, 2},
+		"depositETH(uint32,bytes)":                                     {}, // Optimism and Base
+		"bridgeETH(uint32,bytes)":                                      {},
+		"depositETHTo(address,uint32,bytes)":                           {0},
+		"bridgeETHTo(address,uint32,bytes)":                            {0},
+		"depositERC20(address,address,uint256,uint32,bytes)":           {},
+		"bridgeERC20(address,address,uint256,uint32,bytes)":            {},
+		"depositERC20To(address,address,address,uint256,uint32,bytes)": {2},
+		"bridgeERC20To(address,address,address,uint256,uint32,bytes)":  {2},
+		"depositTransaction(address,uint256,uint64,bool,bytes)":        {0},
+	} {
+		payIns[[4]byte(crypto.Keccak256([]byte(sig)))] = sender
+	}
+}
+
+// Deposit returns the known application that the transaction pays into for the
+// sender. It is false when the transaction also calls anything else, except to
+// approve tokens first.
+func Deposit(ac *interfaces.AnalysisContext) (Contract, bool) {
+	var app Contract
+	found := false
+	for _, tc := range core.TopCalls(ac.Tx, ac.Decoded) {
+		if c, ok := Lookup(ac, tc.To); ok && c.Deposits && paysInFor(tc.Data, ac.Tx.From) {
+			app, found = c, true
+			continue
+		}
+		if !isApproval(tc) {
+			return Contract{}, false
+		}
+	}
+	return app, found
+}
+
+func paysInFor(data []byte, sender common.Address) bool {
+	if len(data) < 4 {
+		return false
+	}
+	words, ok := payIns[[4]byte(data[:4])]
+	if !ok {
+		return false
+	}
+	for _, i := range words {
+		off := 4 + 32*i
+		if len(data) < off+32 || common.BytesToHash(data[off:off+32]) != common.BytesToHash(sender[:]) {
+			return false
+		}
+	}
+	return true
+}
+
+func isApproval(tc core.TopCall) bool {
+	return tc.Call != nil && tc.Call.Kind == models.CallContract && (tc.Value == nil || tc.Value.Sign() == 0) &&
+		(tc.Call.Method == "approve" || tc.Call.Method == "increaseAllowance")
+}

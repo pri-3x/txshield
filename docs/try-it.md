@@ -35,6 +35,10 @@ and cannot send or sign anything.
 The TxShield settings page opens. It should say **"Connected. Networks:
 Ethereum, Sepolia."** There is nothing to fill in.
 
+**Reload pages that were already open.** TxShield protects only pages that load
+after it was installed. Its button (behind the puzzle icon in the toolbar) tells
+you when the page in front of you is not protected yet.
+
 ## Try it
 
 MetaMask has a public test page with fake scams on it. With an empty account and
@@ -65,18 +69,19 @@ when it finds something, or when it could not check.
   [ScamSniffer's public list](https://github.com/scamsniffer/scam-database),
   which was last updated in February 2024. A newer scam is stopped only if the
   request itself looks dangerous.
-- **Other networks.** It can check Ethereum and Sepolia. Anywhere else it stops
-  and says that it could not fully check.
+- **Other networks.** It can check Ethereum and Sepolia. For transactions
+  anywhere else it stops and says that it could not fully check.
 - **Actions you start inside your wallet,** and phone wallets connected with a
   QR code. It sees only what websites ask for in this browser.
 
-"No significant risks detected" means that TxShield found nothing. It does not
-mean that the request is safe.
+When a request passes, a short notice says what leaves your wallet and who gets
+it. That does not mean that the request is safe: compare it with your wallet.
 
 ## Your privacy
 
 To check a request, TxShield sends it to our server: your wallet address, and
-the transaction or message. We do not store it. The server looks up the
+the transaction or message, and for a login message also the website's address.
+We do not store it. The server looks up the
 addresses involved through a public Ethereum node
 ([PublicNode](https://ethereum.publicnode.com)), whose operator can see them.
 Only requests to your wallet are sent, never your browsing.
@@ -87,7 +92,7 @@ Only requests to your wallet are sent, never your browsing.
 |---|---|
 | "The server got too many requests from your network" | Several people installed it from the same Wi-Fi. Wait 15 minutes, then click **Try again** in the TxShield button. |
 | "TxShield can't check right now" | The test server is down or was asleep. Try again in a minute. Until then, TxShield stops every request and asks you first. |
-| No TxShield message at all | Reload the page. Check that TxShield is turned on in `chrome://extensions`. |
+| No TxShield message at all | Click the TxShield button: it says whether the page is protected. Reload the page. Check that TxShield is turned on in `chrome://extensions`. |
 
 **To remove it,** click **Remove** in `chrome://extensions` and delete the
 folder. New versions are not installed automatically.

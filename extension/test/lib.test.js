@@ -141,7 +141,7 @@ describe("viewModel", () => {
     const vm = lib.viewModel(approve, {});
     expect(vm.category).toBe("critical");
     expect(vm.headline).toBe("Don't sign this. It lets 0x0000…dEaD spend an unlimited amount of your tokens at 0x9fE4…a6e0.");
-    expect(vm.permissions).toEqual([{ spender: "0x0000…dEaD", what: "an unlimited amount of your tokens at 0x9fE4…a6e0", unlimited: true, signed: false }]);
+    expect(vm.permissions).toEqual([{ spender: "0x0000…dEaD", what: "an unlimited amount of your tokens at 0x9fE4…a6e0", unverified: false, unlimited: true, signed: false }]);
     expect(vm.reasons[0].severity).toBe("critical");
   });
 
@@ -168,6 +168,51 @@ describe("viewModel", () => {
     const vm = lib.viewModel(r, {});
     expect(vm.simulated).toBe(false);
     expect(vm.notSimulatedReason).toMatch(/no RPC endpoint/);
+  });
+});
+
+describe("notice", () => {
+  const MODERATE = { score: 28, category: "moderate", confidence: "high", contributions: [] };
+  const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
+  const grant = { kind: "erc20_allowance", contract: usdc, token: usdc, owner: FROM, spender: drainer.transaction.to, ownerIsSender: true, unlimited: false, revocation: false, amount: "5000000", symbol: "USDC", decimals: 6 };
+  const call = (changes) => ({ ...structuredClone(send), balanceChanges: [], findings: [], approvals: [], ...changes, transaction: { ...send.transaction, kind: "contract_call", method: "approve", ...(changes.transaction || {}) }, simulation: { ...send.simulation, assetTransfers: [], balanceChanges: [] } });
+
+  it("says what leaves the wallet and who gets it", () => {
+    expect(lib.notice(send)).toBe("You send 0.01 ETH to 0xf39F…2266. Risk score 0 of 100. TxShield does not catch everything, so compare this with your wallet.");
+  });
+
+  it("names a permission in readable amounts", () => {
+    expect(lib.notice(call({ approvals: [grant] }))).toMatch(/^You let 0x[\w…]+ take up to 5 USDC\*\. .*A name with \* comes from the token itself and can be fake\.$/);
+    expect(lib.notice(call({ approvals: [{ ...grant, spenderName: "Uniswap" }] }))).toContain("You let Uniswap (0x");
+    expect(lib.notice(call({ approvals: [{ ...grant, balance: "5000000" }] }))).toContain("up to 5 USDC*, which is all you have.");
+    expect(lib.notice(call({ approvals: [{ ...grant, balance: "4000000" }] }))).toContain("up to 5 USDC*, more than you have.");
+    expect(lib.notice(call({ approvals: [{ ...grant, balance: "500000000" }] }))).toContain("up to 5 USDC*. ");
+    expect(lib.notice(call({ approvals: [{ ...grant, amount: String(2n ** 255n) }] }))).toContain("a practically unlimited amount of your USDC*");
+    expect(lib.notice(call({ approvals: [{ ...grant, revocation: true }] }))).toContain("You take back the permission of 0x");
+  });
+
+  it("never sounds like an all-clear, least of all when the risk is only below the user's level", () => {
+    const risky = call({ approvals: [grant], findings: [{ ruleId: "TXS-APPROVAL-008", severity: "medium", title: "Permission covers everything you hold of this token" }] });
+    risky.risk = MODERATE;
+    expect(lib.decide(risky, 40)).toBe("allow");
+    expect(lib.notice(risky)).toContain("Moderate risk (28 of 100), below your warning level: Permission covers everything you hold of this token.");
+    for (const r of [send, approve, drainer, batch, permit, signIn, wrongSite, risky]) expect(lib.notice(r)).not.toMatch(/no significant|\bsafe\b|no risk/i);
+  });
+
+  it("does not claim to understand a function it could not read", () => {
+    expect(lib.notice(call({}))).toContain("Nothing leaves your wallet except the network fee.");
+    expect(lib.notice(call({ transaction: { method: "" } }))).toContain("TxShield does not know the function that is called");
+  });
+
+  it("explains a bridge, where nothing comes back", () => {
+    const r = structuredClone(send);
+    r.transaction = { ...r.transaction, kind: "contract_call", toName: "Relay" };
+    r.findings = [{ ruleId: "TXS-VALUE-003", severity: "low", title: "Assets go to a bridge", mitigation: "Check on the bridge's own site." }];
+    expect(lib.notice(r)).toContain("You send 0.01 ETH to Relay. Nothing comes back in this transaction. Check on the bridge's own site.");
+  });
+
+  it("drops characters that could reorder or break the text", () => {
+    expect(lib.cleanText("a\u2028b\u2029c\u202ed\u200be", 20)).toBe("abcde");
   });
 });
 
@@ -367,7 +412,7 @@ describe("signatureViewModel", () => {
 
   it("lets an ordinary sign-in through with a notice", () => {
     expect(lib.decide(signIn, 20)).toBe("allow");
-    expect(lib.notice(signIn)).toBe("TxShield: score 0/100. No significant risks detected by enabled checks. This is a sign-in message; read it in your wallet.");
+    expect(lib.notice(signIn)).toMatch(/^This signs you in to 127\.0\.0\.1:5180\. Risk score 0 of 100\. /);
   });
 
   it("lists what a signed order trades", () => {
@@ -479,8 +524,14 @@ describe("serverInfo", () => {
 describe("the warning's style", () => {
   const css = /const CSS = `([^`]*)`/.exec(readFileSync(new URL("../src/content.js", import.meta.url), "utf8"))[1];
 
+  it("never uses a custom tag, which would hand the page the closed shadow root", () => {
+    const source = readFileSync(new URL("../src/content.js", import.meta.url), "utf8");
+    expect(source).toContain('const host = document.createElement("div");');
+    expect(source).not.toMatch(/createElement\("[a-z]+-/);
+  });
+
   it("keeps the page's own styles off", () => {
-    expect(css).toContain(":host { all: initial !important; }");
+    expect(css).toContain(":host { all: initial !important; direction: ltr !important; unicode-bidi: isolate !important; }");
   });
 
   // A page can define a font named "Inter" with swapped letters, and the

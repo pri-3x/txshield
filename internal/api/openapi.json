@@ -318,8 +318,16 @@
           "approved": {
             "type": "boolean"
           },
+          "balance": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          },
           "contract": {
             "type": "string"
+          },
+          "decimals": {
+            "type": "integer"
           },
           "expiration": {
             "type": "integer"
@@ -354,6 +362,12 @@
             "type": "boolean"
           },
           "spender": {
+            "type": "string"
+          },
+          "spenderName": {
+            "type": "string"
+          },
+          "symbol": {
             "type": "string"
           },
           "token": {
@@ -427,11 +441,19 @@
           "approved": {
             "type": "boolean"
           },
+          "balance": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          },
           "contract": {
             "type": "string"
           },
           "current": {
             "$ref": "#/components/schemas/ApprovalState"
+          },
+          "decimals": {
+            "type": "integer"
           },
           "expiration": {
             "type": "integer"
@@ -466,6 +488,12 @@
             "type": "boolean"
           },
           "spender": {
+            "type": "string"
+          },
+          "spenderName": {
+            "type": "string"
+          },
+          "symbol": {
             "type": "string"
           },
           "token": {
@@ -1957,6 +1985,9 @@
             "type": "string"
           },
           "to": {
+            "type": "string"
+          },
+          "toName": {
             "type": "string"
           },
           "value": {

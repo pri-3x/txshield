@@ -55,6 +55,7 @@ export const AREAS: Area[] = [
       { id: "TXS-APPROVAL-005", label: "Approval to a flagged address", needs: "reputation" },
       { id: "TXS-APPROVAL-006", label: "Approval to an unknown address", needs: "reputation" },
       { id: "TXS-APPROVAL-007", label: "Permission that lasts for months", needs: "calldata" },
+      { id: "TXS-APPROVAL-008", label: "Permission for everything you hold", needs: "chain" },
     ],
   },
   {

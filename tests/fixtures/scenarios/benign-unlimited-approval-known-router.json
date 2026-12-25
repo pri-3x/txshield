@@ -1,6 +1,6 @@
 {
   "name": "benign-unlimited-approval-known-router",
-  "description": "Unlimited approval to an allowlisted router is reported (exposure) but stays in the moderate band, not high.",
+  "description": "Unlimited approval to a well-known router is still reported (exposure), but does not stop the request.",
   "kind": "benign",
   "falsePositiveCase": true,
   "tx": {
@@ -70,8 +70,8 @@
       "TXS-APPROVAL-005",
       "TXS-APPROVAL-006"
     ],
-    "minScore": 20,
-    "maxScore": 39,
-    "category": "moderate"
+    "minScore": 5,
+    "maxScore": 19,
+    "category": "low"
   }
 }

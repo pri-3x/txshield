@@ -9,6 +9,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/pri-3x/txshield/internal/security/core"
+	"github.com/pri-3x/txshield/internal/security/known"
 	"github.com/pri-3x/txshield/internal/security/reputation"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
@@ -42,6 +43,7 @@ func Rules(cfg Config) []interfaces.Rule {
 	return []interfaces.Rule{
 		unlimitedRule{}, largeRule{cfg.LargeAllowance}, operatorRule{}, eoaSpenderRule{},
 		flaggedSpenderRule{}, unknownSpenderRule{}, longExpiryRule{cfg.LongExpiry},
+		wholeBalanceRule{cfg.LargeAllowance},
 	}
 }
 
@@ -97,6 +99,26 @@ func isOperator(g models.ApprovalGrant) bool {
 
 func grantSubjects(g models.ApprovalGrant) []string { return []string{g.Token, g.Spender} }
 
+// knownSpender returns the well-known application that a grant is for. A
+// Permit2 transfer never counts: there the signature alone moves the tokens,
+// under terms that are not read here.
+func knownSpender(ac *interfaces.AnalysisContext, g models.ApprovalGrant) (string, bool) {
+	c, ok := known.Lookup(ac, common.HexToAddress(g.Spender))
+	return c.Name, ok && c.Spender && g.Kind != models.ApprovalPermit2Transfer
+}
+
+// lowerForKnown lowers a finding about how much a spender may take when the
+// spender is a well-known application, for which this is ordinary.
+func lowerForKnown(ac *interfaces.AnalysisContext, g models.ApprovalGrant, f *models.Finding) {
+	if expiresLate(ac, g, DefaultConfig().LongExpiry) {
+		return // the applications themselves ask for weeks, not for years
+	}
+	if name, ok := knownSpender(ac, g); ok {
+		f.Severity = models.SeverityLow
+		f.Description += fmt.Sprintf(" The spender is %s, a well-known application that commonly asks for this.", name)
+	}
+}
+
 // --- TXS-APPROVAL-001 -------------------------------------------------------
 
 type unlimitedRule struct{}
@@ -110,6 +132,7 @@ func (unlimitedRule) Metadata() models.RuleMetadata {
 		DefaultConfidence: models.ConfidenceHigh,
 		Mitigation:        "Approve only the amount needed for this transaction, and revoke unused allowances afterwards.",
 		FalsePositiveNotes: "Unlimited approvals to well-known routers and protocols are common and often intended to save gas. " +
+			"Severity is low for the well-known applications on TxShield's built-in list. " +
 			"This finding is about exposure if the spender is or becomes malicious, not proof of malice.",
 	}
 }
@@ -126,6 +149,7 @@ func (r unlimitedRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContex
 			f.Confidence = models.ConfidenceMedium
 			f.Description += " The token standard could not be confirmed (ERC-20 vs ERC-721)."
 		}
+		lowerForKnown(ac, g, &f)
 		f.Evidence = []models.Evidence{grantEvidence(g)}
 		f.Subjects = grantSubjects(g)
 		out = append(out, f)
@@ -180,6 +204,7 @@ func (r largeRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) (
 		default:
 			f.Source = models.SourceHeuristic
 		}
+		lowerForKnown(ac, g, &f)
 		f.Subjects = grantSubjects(g)
 		out = append(out, f)
 	}
@@ -199,7 +224,7 @@ func (operatorRule) Metadata() models.RuleMetadata {
 		DefaultConfidence: models.ConfidenceHigh,
 		Mitigation:        "Grant operator approval only to marketplace contracts you have verified, and revoke it when no longer needed.",
 		FalsePositiveNotes: "NFT marketplaces legitimately require operator approval to list items. " +
-			"This is also the most common permission requested by NFT drainers, which is why severity is high.",
+			"This is also the most common permission requested by NFT drainers, which is why severity is high. It is low for OpenSea's own contract.",
 	}
 }
 
@@ -211,6 +236,7 @@ func (r operatorRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext
 		}
 		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
 		f.Description = fmt.Sprintf("Operator %s would control all of the sender's tokens in collection %s.", g.Spender, tokenLabel(g))
+		lowerForKnown(ac, g, &f)
 		f.Evidence = []models.Evidence{grantEvidence(g)}
 		f.Subjects = grantSubjects(g)
 		out = append(out, f)
@@ -327,6 +353,9 @@ func (r unknownSpenderRule) Evaluate(_ context.Context, ac *interfaces.AnalysisC
 		if !affectsSender(ac, g) || len(ac.Reputation[common.HexToAddress(g.Spender)]) > 0 {
 			continue
 		}
+		if known.Name(ac.Tx.ChainID, common.HexToAddress(g.Spender)) != "" {
+			continue
+		}
 		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
 		f.Source = models.SourceHeuristic
 		f.Description = fmt.Sprintf("No reputation record for spender %s in %d configured source(s).", g.Spender, len(ac.ReputationSources))
@@ -353,23 +382,81 @@ func (longExpiryRule) Metadata() models.RuleMetadata {
 	}
 }
 
-func (r longExpiryRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+// expiresLate reports whether g is a Permit2 allowance that lasts longer than
+// window from now.
+func expiresLate(ac *interfaces.AnalysisContext, g models.ApprovalGrant, window time.Duration) bool {
+	if (g.Kind != models.ApprovalPermit2 && g.Kind != models.ApprovalPermit2Signed) || g.Expiration == nil {
+		return false
+	}
 	now := ac.Now
 	if now.IsZero() {
 		now = time.Now()
 	}
-	limit := now.Add(r.window).Unix()
+	return *g.Expiration > uint64(now.Add(window).Unix()) //nolint:gosec // a positive unix time
+}
+
+func (r longExpiryRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	for _, g := range ac.Approvals {
-		if !affectsSender(ac, g) || (g.Kind != models.ApprovalPermit2 && g.Kind != models.ApprovalPermit2Signed) || g.Expiration == nil {
-			continue
-		}
-		if *g.Expiration <= uint64(limit) { //nolint:gosec // limit is a positive unix time
+		if !affectsSender(ac, g) || !expiresLate(ac, g, r.window) {
 			continue
 		}
 		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
 		f.Description = fmt.Sprintf("Permit2 allowance for %s on token %s expires at unix time %d (more than %d days away).", g.Spender, tokenLabel(g), *g.Expiration, int(r.window.Hours()/24))
 		f.Evidence = []models.Evidence{grantEvidence(g)}
+		f.Subjects = grantSubjects(g)
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// --- TXS-APPROVAL-008 -------------------------------------------------------
+
+// wholeBalancePercent is how much of the balance counts as all of it. A
+// little less than everything empties a wallet just as well.
+const wholeBalancePercent = 90
+
+type wholeBalanceRule struct{ threshold *big.Int }
+
+func (wholeBalanceRule) Metadata() models.RuleMetadata {
+	return models.RuleMetadata{
+		ID: "TXS-APPROVAL-008", Name: "Permission covers everything you hold of this token",
+		Description:       "The amount looks limited, but it is at least 90 % of what the wallet holds of the token. Phishing pages read the balance and ask for exactly that, because an unlimited amount looks suspicious.",
+		Category:          models.CategoryApproval,
+		DefaultSeverity:   models.SeverityMedium,
+		DefaultConfidence: models.ConfidenceHigh,
+		Mitigation:        "Continue only if you want to use your whole balance in this application right now, and you opened its site yourself.",
+		FalsePositiveNotes: "Selling or depositing a whole position through an application that TxShield does not know also matches. " +
+			"Silent for the well-known applications on the built-in list, and when the balance cannot be read.",
+	}
+}
+
+func (r wholeBalanceRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+	var out []models.Finding
+	for _, g := range ac.Approvals {
+		// An unresolved approve() may carry an NFT's ID instead of an amount.
+		if !affectsSender(ac, g) || g.Unlimited || g.Amount == "" || g.Kind == models.ApprovalAmbiguous {
+			continue
+		}
+		token := common.HexToAddress(g.Token)
+		amt, ok := new(big.Int).SetString(string(g.Amount), 10)
+		bal := ac.TokenBalance[interfaces.Holding{Owner: common.HexToAddress(g.Owner), Token: token}]
+		if !ok || bal == nil || bal.Sign() <= 0 {
+			continue
+		}
+		if new(big.Int).Mul(amt, big.NewInt(100)).Cmp(new(big.Int).Mul(bal, big.NewInt(wholeBalancePercent))) < 0 {
+			continue
+		}
+		if supply := ac.TokenSupply[token]; amt.Cmp(r.threshold) >= 0 || (supply != nil && supply.Sign() > 0 && amt.Cmp(supply) >= 0) {
+			continue // TXS-APPROVAL-002 covers it
+		}
+		if _, ok := knownSpender(ac, g); ok {
+			continue
+		}
+		f := core.NewFinding(r.Metadata(), g.Token, g.Spender)
+		f.Description = fmt.Sprintf("%s may take %s base units of token %s; the wallet holds %s.", g.Spender, g.Amount, tokenLabel(g), bal)
+		f.Evidence = []models.Evidence{grantEvidence(g), core.Evidence("token_balance", fmt.Sprintf("balance of token %s", tokenLabel(g)), models.SourceFact,
+			map[string]string{"token": g.Token, "owner": g.Owner, "balance": bal.String()})}
 		f.Subjects = grantSubjects(g)
 		out = append(out, f)
 	}

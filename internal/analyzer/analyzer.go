@@ -9,6 +9,7 @@ import (
 	"crypto/rand"
 	"errors"
 	"fmt"
+	"slices"
 	"sync"
 	"time"
 
@@ -16,6 +17,7 @@ import (
 
 	"github.com/pri-3x/txshield/internal/security/approvals"
 	"github.com/pri-3x/txshield/internal/security/core"
+	"github.com/pri-3x/txshield/internal/security/known"
 	"github.com/pri-3x/txshield/internal/security/reputation"
 	"github.com/pri-3x/txshield/internal/security/scoring"
 	"github.com/pri-3x/txshield/pkg/interfaces"
@@ -208,7 +210,17 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 			}
 		}()
 		t := time.Now()
+		// Permissions name tokens that need not move; reading them here
+		// fills the cache that describeGrants uses.
+		var wg sync.WaitGroup
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			defer func() { _ = recover() }() // display hints only
+			a.describeGrants(ctx, tx.ChainID, req.BlockNumber, slices.Clone(prelim), nil)
+		}()
 		meta = a.fetchTokenMeta(ctx, tx.ChainID, sim)
+		wg.Wait()
 		tm.Tokens = time.Since(t)
 	}()
 
@@ -222,7 +234,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 
 	ac := &interfaces.AnalysisContext{
 		Tx: tx, Decoded: decoded, Simulation: sim, BlockNumber: req.BlockNumber, Now: a.d.Now(),
-		Contracts: g.contracts, Reputation: g.reputation, TokenSupply: g.supply, Deferred: req.deferred,
+		Contracts: g.contracts, Reputation: g.reputation, TokenSupply: g.grants.supply, TokenBalance: g.grants.balance, Deferred: req.deferred,
 	}
 	if a.d.Reputation != nil {
 		ac.ReputationSources = a.d.Reputation.Sources()
@@ -285,6 +297,10 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 	}
 	if report.Approvals == nil {
 		report.Approvals = []models.ApprovalGrant{}
+	}
+	a.describeGrants(ctx, tx.ChainID, req.BlockNumber, report.Approvals, g.grants.balance)
+	if tx.To != nil && !tx.IsBatch() {
+		report.Transaction.ToName = known.Name(tx.ChainID, *tx.To)
 	}
 	if sim != nil {
 		applyTokenMeta(sim, meta)

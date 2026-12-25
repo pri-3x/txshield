@@ -192,10 +192,15 @@ func CollectAddresses(tx *models.Transaction, root *models.DecodedCall, approval
 			collectParam(roles, p)
 		}
 		if f.Call.Kind == models.CallUnknown && f.Call.RawData != "" {
-			if raw, err := hexutil.Decode(f.Call.RawData); err == nil && len(raw) > 4 {
-				for _, a := range AddressWords(raw[4:]) {
-					roles.add(a, RoleParam)
-				}
+			raw, err := hexutil.Decode(f.Call.RawData)
+			if err != nil {
+				return
+			}
+			if f.Call.CallType != models.CallTypeRouterCommand { // whose input has no selector
+				raw = raw[min(4, len(raw)):]
+			}
+			for _, a := range AddressWords(raw) {
+				roles.add(a, RoleParam)
 			}
 		}
 	})

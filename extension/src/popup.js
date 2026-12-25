@@ -16,6 +16,30 @@
 
   const openSettings = () => chrome.runtime.openOptionsPage().then(() => window.close());
 
+  /**
+   * Whether the page in front is covered. Chrome adds the extension only to
+   * pages that load after it was installed or updated; one that was already
+   * open does not answer. null: not a web page, nothing to cover.
+   */
+  async function pageCovered() {
+    const [tab] = await chrome.tabs.query({ active: true, currentWindow: true });
+    // The address is readable because opening the popup grants "activeTab".
+    if (!tab || !/^https?:/.test(tab.url || "")) return { covered: null };
+    const covered = await chrome.tabs.sendMessage(tab.id, { type: "txshield:ping" }, { frameId: 0 }).then((r) => Boolean(r && r.ok), () => false);
+    return { covered, tab };
+  }
+
+  /** Reloads the page and waits until the extension answers from it. */
+  async function reload(tab, settings) {
+    state({ title: "Reloading the page…", text: "This takes a moment.", off: true });
+    await chrome.tabs.reload(tab.id);
+    for (let i = 0; i < 20; i++) {
+      await new Promise((r) => setTimeout(r, 250));
+      if ((await pageCovered()).covered) return check(settings);
+    }
+    return state({ title: "TxShield can’t work on this page.", text: "Chrome does not allow extensions here, or the page has not loaded. Don’t use your wallet on it.", off: true });
+  }
+
   async function check(settings) {
     $("networks").hidden = true;
     const base = lib.normalizeApiUrl(settings.apiUrl);
@@ -36,7 +60,18 @@
         action: refused ? openSettings : () => check(settings),
       });
     }
-    state({ title: "TxShield is on.", text: "It checks what a site asks for before your wallet opens. It cannot sign, send or see your keys." });
+    const { covered, tab } = await pageCovered();
+    if (covered === false) {
+      state({
+        title: "This page is not protected yet.",
+        text: "It was already open when TxShield was installed or updated. Reload it, and any other page like it, before you use your wallet.",
+        off: true,
+        fix: "Reload this page",
+        action: () => reload(tab, settings),
+      });
+    } else {
+      state({ title: "TxShield is on.", text: "It checks what a site asks for before your wallet opens. It cannot sign, send or see your keys." });
+    }
     const names = store.names(res.info);
     $("chains").replaceChildren(
       ...(names.length ? names : ["None"]).map((name) => {

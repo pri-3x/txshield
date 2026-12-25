@@ -13,6 +13,8 @@ import (
 
 	"github.com/pri-3x/txshield/internal/evm"
 	"github.com/pri-3x/txshield/internal/security/core"
+	"github.com/pri-3x/txshield/internal/security/known"
+	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
 )
 
@@ -24,8 +26,15 @@ type gathered struct {
 	repWarnings     []string
 	inspectFailures int
 	source          sourceLookups
+	grants          grantFacts
+}
+
+// grantFacts is what a token permission is measured against.
+type grantFacts struct {
 	supply          map[common.Address]*big.Int
+	balance         map[interfaces.Holding]*big.Int
 	supplyFailures  int
+	balanceFailures int
 }
 
 // sourceLookups counts source code lookups by outcome.
@@ -92,8 +101,8 @@ func (a *Analyzer) lookUpSource(ctx context.Context, chainID uint64, addr common
 }
 
 // gather looks up reputation and contract facts for addrs in parallel, the
-// source code of the contracts among those in source, and the supply of the
-// tokens in grants.
+// source code of the contracts among those in source, and the supply and the
+// owner's balance of the tokens in grants.
 func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Address, block uint64, source map[common.Address]bool, grants []models.ApprovalGrant) gathered {
 	g := gathered{contracts: map[common.Address]*models.ContractInfo{}, reputation: map[common.Address][]models.ReputationRecord{}}
 	var wg sync.WaitGroup
@@ -115,7 +124,7 @@ func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Ad
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			g.supply, g.supplyFailures = a.tokenSupply(ctx, chainID, block, grants)
+			g.grants = a.grantFacts(ctx, chainID, block, grants)
 		}()
 	}
 	wg.Wait()
@@ -146,8 +155,11 @@ func (g *gathered) warnings() []string {
 	if g.inspectFailures > 0 {
 		out = append(out, fmt.Sprintf("contract facts unavailable for %d address(es); rules that need them were skipped", g.inspectFailures))
 	}
-	if g.supplyFailures > 0 {
-		out = append(out, fmt.Sprintf("the supply of %d token(s) could not be read; an approval of more than exists may not be pointed out", g.supplyFailures))
+	if n := g.grants.supplyFailures; n > 0 {
+		out = append(out, fmt.Sprintf("the supply of %d token(s) could not be read; an approval of more than exists may not be pointed out", n))
+	}
+	if n := g.grants.balanceFailures; n > 0 {
+		out = append(out, fmt.Sprintf("the balance of %d token(s) could not be read; a permission for everything the wallet holds may not be pointed out", n))
 	}
 	if g.source.failed > 0 {
 		out = append(out, fmt.Sprintf("source code of %d contract(s) could not be looked up right now", g.source.failed))
@@ -191,26 +203,33 @@ const (
 	tokenMetaConcurrency = 8
 )
 
-// tokenSupply reads the total supply of the tokens that grants give a limited
-// amount of, and counts those that could not be read. It is read at the block
-// of the analysis and not cached, because it changes.
-func (a *Analyzer) tokenSupply(ctx context.Context, chainID, block uint64, grants []models.ApprovalGrant) (map[common.Address]*big.Int, int) {
-	var tokens []common.Address
+// grantFacts reads the total supply of the tokens that grants give a limited
+// amount of, and what their owners hold, and counts what could not be read.
+// Both are read at the block of the analysis and not cached, because they
+// change.
+func (a *Analyzer) grantFacts(ctx context.Context, chainID, block uint64, grants []models.ApprovalGrant) grantFacts {
+	var held []interfaces.Holding
 	for _, g := range grants {
-		token := common.HexToAddress(g.Token)
-		if g.Amount == "" || g.Unlimited || g.Revocation || token == (common.Address{}) || slices.Contains(tokens, token) {
+		h := interfaces.Holding{Owner: common.HexToAddress(g.Owner), Token: common.HexToAddress(g.Token)}
+		if g.Amount == "" || g.Unlimited || g.Revocation || h.Token == (common.Address{}) || slices.Contains(held, h) {
 			continue
 		}
-		if tokens = append(tokens, token); len(tokens) == maxTokenMetadata {
+		if held = append(held, h); len(held) == maxTokenMetadata {
 			break
 		}
 	}
-	if len(tokens) == 0 {
-		return nil, 0
+	if len(held) == 0 {
+		return grantFacts{}
+	}
+	var tokens []common.Address
+	for _, h := range held {
+		if !slices.Contains(tokens, h.Token) {
+			tokens = append(tokens, h.Token)
+		}
 	}
 	reader, err := a.d.Chains.Reader(chainID)
 	if err != nil {
-		return nil, len(tokens)
+		return grantFacts{supplyFailures: len(tokens), balanceFailures: len(tokens)}
 	}
 	var blk *big.Int
 	if block > 0 {
@@ -218,26 +237,33 @@ func (a *Analyzer) tokenSupply(ctx context.Context, chainID, block uint64, grant
 	}
 	ctx, cancel := context.WithTimeout(ctx, tokenMetadataTimeout)
 	defer cancel()
-	out := make(map[common.Address]*big.Int, len(tokens))
-	failures := 0
+	out := grantFacts{supply: map[common.Address]*big.Int{}, balance: map[interfaces.Holding]*big.Int{}}
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	for _, token := range tokens { // at most maxTokenMetadata
+	read := func(get func() (*big.Int, error), failures *int, keep func(*big.Int)) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			supply, err := evm.TotalSupply(ctx, reader, token, blk)
+			v, err := get()
 			mu.Lock()
 			defer mu.Unlock()
 			if err != nil {
-				failures++
-			} else if supply != nil {
-				out[token] = supply
+				*failures++
+			} else if v != nil {
+				keep(v)
 			}
 		}()
 	}
+	for _, token := range tokens { // at most maxTokenMetadata
+		read(func() (*big.Int, error) { return evm.TotalSupply(ctx, reader, token, blk) }, &out.supplyFailures,
+			func(v *big.Int) { out.supply[token] = v })
+	}
+	for _, h := range held { // at most maxTokenMetadata
+		read(func() (*big.Int, error) { return evm.TokenBalance(ctx, reader, h.Token, h.Owner, blk) }, &out.balanceFailures,
+			func(v *big.Int) { out.balance[h] = v })
+	}
 	wg.Wait()
-	return out, failures
+	return out
 }
 
 type tokenMeta struct {
@@ -368,6 +394,28 @@ func (a *Analyzer) tokenMetaFor(ctx context.Context, chainID, block uint64, refs
 	}
 	wg.Wait()
 	return out
+}
+
+// describeGrants fills in the display fields of permissions.
+func (a *Analyzer) describeGrants(ctx context.Context, chainID, block uint64, grants []models.ApprovalGrant, balance map[interfaces.Holding]*big.Int) {
+	refs := make([]*models.AssetRef, len(grants))
+	for i := range grants {
+		g := &grants[i]
+		kind := models.AssetERC20
+		if g.Approved != nil || g.TokenID != "" || g.Kind == models.ApprovalAmbiguous {
+			kind = models.AssetERC721 // no decimals: the number may be an NFT's ID
+		}
+		refs[i] = &models.AssetRef{Kind: kind, Address: g.Token}
+		g.SpenderName = known.Name(chainID, common.HexToAddress(g.Spender))
+		if b := balance[interfaces.Holding{Owner: common.HexToAddress(g.Owner), Token: common.HexToAddress(g.Token)}]; b != nil && kind == models.AssetERC20 {
+			g.Balance = models.QuantityFromBig(b)
+		}
+	}
+	meta := a.tokenMetaFor(ctx, chainID, block, refs)
+	for i, ref := range refs {
+		applyMeta(ref, meta)
+		grants[i].Symbol, grants[i].Decimals = ref.Symbol, ref.Decimals
+	}
 }
 
 // applyTokenMeta fills Symbol and Decimals on simulated token assets.

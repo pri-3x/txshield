@@ -388,7 +388,10 @@ export interface components {
             /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
             amount?: string;
             approved?: boolean;
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            balance?: string;
             contract: string;
+            decimals?: number;
             expiration?: number;
             /** @enum {string} */
             kind: "erc20_allowance" | "erc20_allowance_increase" | "erc20_or_erc721_approval" | "erc721_token_approval" | "operator_approval" | "eip2612_permit" | "dai_permit" | "permit2_allowance" | "permit2_permit" | "permit2_transfer" | "erc721_permit" | "operator_permit";
@@ -397,6 +400,8 @@ export interface components {
             revocation: boolean;
             signed: boolean;
             spender: string;
+            spenderName?: string;
+            symbol?: string;
             token: string;
             /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
             tokenId?: string;
@@ -417,8 +422,11 @@ export interface components {
             /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
             amount?: string;
             approved?: boolean;
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            balance?: string;
             contract: string;
             current?: components["schemas"]["ApprovalState"];
+            decimals?: number;
             expiration?: number;
             /** @enum {string} */
             kind: "erc20_allowance" | "erc20_allowance_increase" | "erc20_or_erc721_approval" | "erc721_token_approval" | "operator_approval" | "eip2612_permit" | "dai_permit" | "permit2_allowance" | "permit2_permit" | "permit2_transfer" | "erc721_permit" | "operator_permit";
@@ -427,6 +435,8 @@ export interface components {
             revocation: boolean;
             signed: boolean;
             spender: string;
+            spenderName?: string;
+            symbol?: string;
             token: string;
             /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
             tokenId?: string;
@@ -814,6 +824,7 @@ export interface components {
             kind: "native_transfer" | "contract_call" | "contract_creation" | "unknown";
             method?: string;
             to?: string;
+            toName?: string;
             /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
             value: string;
         };

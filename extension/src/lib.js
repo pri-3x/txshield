@@ -357,7 +357,7 @@
   /** Strips control, format (bidi, zero-width) characters and caps length. */
   function cleanText(s, max) {
     if (typeof s !== "string") return "";
-    const out = s.replace(/[\u0000-\u001f\u007f-\u009f­​-‏‪-‮⁠-⁩﻿]/g, "");
+    const out = s.replace(/[\u0000-\u001f\u007f-\u009f\u00ad\u200b-\u200f\u2028-\u202e\u2060-\u2069\ufeff]/g, "");
     const m = max || 200;
     return out.length > m ? out.slice(0, m) + "…" : out;
   }
@@ -404,27 +404,43 @@
     const tx = report.transaction || {};
     if (tx.batchSize) return `${tx.batchSize} calls in one batch`;
     if (!tx.to || tx.kind === "contract_creation") return "creates a contract";
-    const target = shortHex(tx.to);
+    const target = named(tx.toName, tx.to);
     if (tx.kind === "native_transfer") return `to ${target}`;
     const noCode = (report.findings || []).some((f) => f.ruleId === "TXS-INTERACT-005");
     return noCode ? `calls ${target} (an address with no code)` : `calls ${target}`;
   }
+
+  /** "Uniswap (0x66a9…A8Af)". Names come from the server's own short list, never from the page. */
+  function named(name, address) {
+    const n = cleanText(name, 40);
+    return n ? `${n} (${shortHex(address)})` : shortHex(address);
+  }
+
+  // More base units than any real token has.
+  const PRACTICALLY_UNLIMITED = 10n ** 38n;
+  const digits = (v) => /^\d+$/.test(String(v));
 
   /** Token permissions given away, in words. symbolOf(token) may return "". */
   function describePermissions(approvals, symbolOf, mine) {
     const out = [];
     for (const a of approvals || []) {
       if (!mine(a) || a.revocation || a.approved === false) continue;
-      const sym = symbolOf(a.token);
+      const sym = symbolOf(a.token) || cleanText(a.symbol, 16);
+      const readable = digits(a.amount) && Number.isInteger(a.decimals) && a.decimals >= 0 && a.decimals <= 77;
+      // At least 90 % of what the wallet holds counts, like in the server's rule.
+      const everything = digits(a.amount) && digits(a.balance) && BigInt(a.balance) > 0n && BigInt(a.amount) * 10n >= BigInt(a.balance) * 9n;
       const at = shortHex(a.token || a.contract);
       const token = sym ? `${sym}*` : `tokens at ${at}`;
       let what;
       if (a.approved === true) what = `every NFT you own in collection ${at}`;
       else if (a.tokenId) what = `NFT #${cleanText(String(a.tokenId), 40)} of ${at}`;
       else if (a.unlimited) what = `an unlimited amount of your ${token}`;
+      else if (digits(a.amount) && BigInt(a.amount) >= PRACTICALLY_UNLIMITED) what = `a practically unlimited amount of your ${token}`;
       else if (!a.amount) what = `an amount TxShield could not read of your ${token}`;
+      else if (readable) what = `up to ${formatUnits(a.amount, a.decimals)} ${sym ? token : `of your ${token}`}`;
       else what = `up to ${groupDigits(String(a.amount))} base units of your ${token}`;
-      out.push({ spender: shortHex(a.spender), what, unlimited: Boolean(a.unlimited || a.approved === true), signed: Boolean(a.signed) });
+      if (everything && what.startsWith("up to")) what += BigInt(a.amount) > BigInt(a.balance) ? ", more than you have" : ", which is all you have";
+      out.push({ spender: named(a.spenderName, a.spender), what, unverified: Boolean(sym), unlimited: Boolean(a.unlimited || a.approved === true), signed: Boolean(a.signed) });
     }
     return out;
   }
@@ -516,7 +532,7 @@
       // Signatures are read, not simulated; only a Safe transaction is.
       simulated: inner ? inner.simulated : true,
       notSimulatedReason: inner ? inner.notSimulatedReason : "",
-      anyUnverified: sends.concat(receives).some((s) => s.unverified),
+      anyUnverified: sends.concat(receives, permissions).some((s) => s.unverified),
       chainName: chainName(sig.chainId),
       targetLabel: SIGNATURE_LABEL[sig.kind] || "signature request",
       // The lists already say it when assets or permissions are involved.
@@ -526,13 +542,50 @@
     };
   }
 
-  /** The short notice for a request that needs no warning. */
-  function notice(report) {
+  /** How much the check found, without ever sounding like an all-clear. */
+  function judgement(report) {
+    const { score, category } = report.risk;
+    if (category === "low") return `Risk score ${score} of 100. TxShield does not catch everything, so compare this with your wallet.`;
+    const why = topReasons(report.findings)[0];
+    return `${CATEGORY_LABEL[category] || category} (${score} of 100), below your warning level${why ? `: ${why.title}` : ""}. Look closely before you confirm.`;
+  }
+
+  /**
+   * The short notice for a request that needs no warning: what leaves the
+   * wallet and who gets it, then how much the check found.
+   */
+  function notice(report, settings) {
     const sig = report.signature;
-    const score = `TxShield: score ${report.risk.score}/100.`;
-    if (!sig) return `${score} No significant risks detected by enabled checks. Review the details in your wallet.`;
-    if (sig.kind === "unknown_typed_data") return "TxShield does not recognize this message, so it cannot say what signing it approves. Read it carefully in your wallet.";
-    return `${score} No significant risks detected by enabled checks. This is a ${SIGNATURE_LABEL[sig.kind] || "signature request"}; read it in your wallet.`;
+    if (sig && sig.kind === "unknown_typed_data") return "TxShield does not recognize this message, so it cannot say what signing it approves. Read it carefully in your wallet.";
+    const vm = sig ? signatureViewModel(report, settings) : viewModel(report, settings);
+    const list = (items) => joinList(items.slice(0, 3).map((a) => a.label + (a.unverified ? "*" : ""))) + (items.length > 3 ? " and more" : "");
+    const says = [];
+    const tx = report.transaction || {};
+    if (sig && sig.kind === "sign_in") says.push(`This signs you in to ${cleanText((sig.signIn && sig.signIn.domain) || "a site", 80)}.`);
+    else if (sig && report.transaction) says.push(`You approve a transaction of your multisig${vm.sends.length ? `, which sends ${list(vm.sends)}` : ""}.`);
+    else if (vm.sends.length && vm.receives.length) says.push(`You ${sig ? "give" : "send"} ${list(vm.sends)} and get ${list(vm.receives)}.`);
+    else if (vm.sends.length) {
+      // A well-known application is a better answer than the contract behind it.
+      const to = !sig && tx.toName ? cleanText(tx.toName, 40) : joinList(vm.recipients);
+      says.push(`You ${sig ? "give" : "send"} ${list(vm.sends)}${to ? ` to ${to}` : ""}.`);
+      const oneWay = (report.findings || []).find((f) => f.ruleId === "TXS-VALUE-003");
+      // Low: a well-known bridge or lending application, where that is normal.
+      if (oneWay) says.push(`Nothing comes back in this transaction.${oneWay.severity === "low" ? ` ${cleanText(oneWay.mitigation, 160)}` : ""}`);
+    } else if (vm.receives.length) says.push(`You get ${list(vm.receives)}.`);
+    if (vm.permissions.length) {
+      const p = vm.permissions[0];
+      says.push(`You let ${p.spender} take ${p.what}${vm.permissions.length > 1 ? `, plus ${vm.permissions.length - 1} more permission(s)` : ""}.`);
+    }
+    const taken = (report.approvals || []).find((a) => a.revocation && a.ownerIsSender !== false);
+    if (!says.length) {
+      if (taken) says.push(`You take back the permission of ${named(taken.spenderName, taken.spender)} to use your ${cleanText(taken.symbol, 16) || "tokens"}.`);
+      else if (sig) says.push(`This is a ${SIGNATURE_LABEL[sig.kind] || "signature request"}.`);
+      else if (tx.kind === "contract_call" && !tx.method) says.push("Nothing leaves your wallet now, but TxShield does not know the function that is called, so it cannot say what it allows.");
+      else says.push("Nothing leaves your wallet except the network fee.");
+    }
+    says.push(judgement(report));
+    if (vm.sends.concat(vm.receives, vm.permissions).some((x) => x.unverified)) says.push("A name with * comes from the token itself and can be fake.");
+    return says.join(" ");
   }
 
   /**
@@ -621,7 +674,7 @@
       recommendation: cleanText((report.recommendations || [])[0] || "", 240),
       simulated: simRan,
       notSimulatedReason: simRan ? "" : cleanText((sim && sim.incompleteReasons && sim.incompleteReasons[0]) || "This transaction was not simulated, so wallet changes are unknown.", 200),
-      anyUnverified: sends.concat(receives).some((s) => s.unverified),
+      anyUnverified: sends.concat(receives, permissions).some((s) => s.unverified),
       chainName: chainName(chainId),
       target: shortHex(tx.to || ""),
       targetLabel: targetLabel(report),

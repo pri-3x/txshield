@@ -184,7 +184,7 @@ class Page {
     const { root } = await this.send("DOM.getDocument", { depth: -1, pierce: true });
     const hosts = [];
     const walk = (n) => {
-      if (n.nodeName === "TXSHIELD-ROOT") hosts.push(n);
+      if ((n.attributes || []).includes("data-txshield")) hosts.push(n);
       else for (const c of [...(n.children || []), ...(n.shadowRoots || [])]) walk(c);
     };
     walk(root);
@@ -300,7 +300,7 @@ async function main() {
   // A plain transfer: a notice, no question.
   await page.press("send");
   await page.logged(/Send: sent, hash 0x/);
-  check((await page.overlay()).text.includes("No significant risks detected by enabled checks"), "plain transfer: goes through with a short notice");
+  check(/You send [\d.]+ ETH to 0x/.test((await page.overlay()).text), "plain transfer: goes through, and a short notice says what was sent to whom", (await page.overlay()).text);
 
   // A risky approval the user insists on.
   await page.press("approve");
@@ -311,6 +311,7 @@ async function main() {
     const o = await page.overlay();
     return o.buttons["Continue to wallet"]?.disabled === false && o;
   });
+  await sleep(700); // "Continue" works once the warning has been in view for a moment
   await page.click(w.buttons["Continue to wallet"]);
   await page.logged(/Approve: sent, hash 0x/);
   check(true, "approval: ticking the box and continuing reaches the wallet");
@@ -318,7 +319,7 @@ async function main() {
   // Signatures.
   await page.press("permit");
   w = await page.warning();
-  check(w.text.includes("It lets 0x0000…dEaD take an unlimited amount of your tokens") && w.text.includes("without another confirmation"), "permit: the warning says what the signature gives away", w.text);
+  check(w.text.includes("It lets 0x0000…dEaD take an unlimited amount of your TUSD*") && w.text.includes("without another confirmation"), "permit: the warning says what the signature gives away", w.text);
   check(/\/scan#sig=/.test(w.link), "permit: the full report link carries the message", w.link);
   await page.key("Escape", 27);
   await page.logged(/Permit: rejected \(code 4001\)/);
@@ -352,6 +353,53 @@ async function main() {
   await page.click(w.buttons.Reject);
   await frame.logged(/Permit: rejected \(code 4001\)/);
   check(true, "embedded page: rejecting in the top page reaches the frame");
+  await page.noWarning();
+
+  // Pages that fight the warning. A real click on Reject must still work.
+  const fight = async (name, script) => {
+    await page.press("approve");
+    await page.warning();
+    await page.eval(`(() => { ${script} })()`);
+    await sleep(700);
+    const o = await page.overlay();
+    if (o.buttons.Reject) await page.click(o.buttons.Reject).catch(() => {});
+    const rejected = await page.logged(/Approve: rejected \(code 4001\)/).catch(() => false);
+    check(Boolean(rejected), `hostile page: ${name}`);
+    await page.noWarning();
+    await page.eval('document.documentElement.style.cssText = ""; document.querySelectorAll(".trick").forEach((e) => e.remove())');
+    await page.clearLog();
+  };
+  await page.clearLog();
+  await fight("makes itself invisible, tiny and inert", 'document.documentElement.style.cssText = "opacity:0;zoom:.05;transform:translateX(-9999px)"; document.documentElement.inert = true; setTimeout(() => (document.documentElement.inert = false), 1500)');
+  await fight("opens its own dialog on top", 'const d = document.createElement("dialog"); d.className = "trick"; d.style.cssText = "width:90vw;height:90vh"; document.body.append(d); d.showModal()');
+  await fight("removes the warning", 'document.querySelectorAll("[data-txshield]").forEach((e) => e.remove())');
+  await page.press("approve");
+  await page.warning();
+  await page.eval(`(() => { const c = document.createElement("div"); c.className = "trick"; c.popover = "manual"; c.style.cssText = "inset:0;width:100vw;height:100vh;margin:0;border:0;background:#fff;pointer-events:none"; document.body.append(c); window.cover = setInterval(() => { c.hidePopover(); c.showPopover(); }, 20); })()`);
+  await sleep(700);
+  w = await page.overlay();
+  if (w.checkbox) await page.click(w.checkbox).catch(() => {});
+  if (w.buttons["Continue to wallet"]) await page.click(w.buttons["Continue to wallet"]).catch(() => {});
+  await sleep(300);
+  check(!/Approve: sent/.test(await page.log()), "hostile page: a click on a covered Continue button does not count");
+  await page.eval('clearInterval(window.cover); document.querySelectorAll(".trick").forEach((e) => e.remove())');
+  await sleep(700);
+  w = await page.warning();
+  await page.click(w.buttons.Reject);
+  await page.logged(/Approve: rejected \(code 4001\)/);
+  await page.noWarning();
+
+  // Two requests at once: one question at a time.
+  await page.clearLog();
+  await page.press("approve");
+  await page.press("permit");
+  await page.warning();
+  await sleep(1500);
+  await page.click((await page.overlay()).buttons.Reject);
+  await sleep(400);
+  check(((await page.log()).match(/rejected \(code 4001\)/g) || []).length === 1, "two requests: one click answers only one", await page.log());
+  await page.click((await page.warning()).buttons.Reject);
+  await until("both answers", async () => ((await page.log()).match(/rejected \(code 4001\)/g) || []).length === 2);
   await page.noWarning();
 
   // A network the server has no node for: it scores low because nothing could

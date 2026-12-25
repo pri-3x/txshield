@@ -113,6 +113,7 @@ type TransactionSummary struct {
 	ChainName   string   `json:"chainName,omitempty"`
 	From        string   `json:"from"`
 	To          string   `json:"to,omitempty"`
+	ToName      string   `json:"toName,omitempty"` // set for contracts on the built-in list of well-known applications
 	Value       Quantity `json:"value"`
 	Kind        CallKind `json:"kind"`
 	Method      string   `json:"method,omitempty"`
