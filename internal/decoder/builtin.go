@@ -25,6 +25,11 @@ const (
 	StdSafe          = "gnosis-safe"
 	StdBatch         = "account-batch"
 	StdRouterCommand = "uniswap-universal-router-command"
+	// StdAccountControl marks functions that let someone else act for the
+	// caller inside an application.
+	StdAccountControl = "account-control"
+	StdUniV3Position  = "uniswap-v3-position"
+	StdCryptoPunks    = "cryptopunks"
 )
 
 // Flash-loan related standards.
@@ -47,6 +52,7 @@ var builtinSpecs = []spec{
 	{standard: StdERC20, sig: "increaseAllowance(address spender, uint256 addedValue)"},
 	{standard: StdERC20, sig: "increaseApproval(address spender, uint256 addedValue)"}, // its older name, still used by LINK
 	{standard: StdERC20, sig: "decreaseAllowance(address spender, uint256 subtractedValue)"},
+	{standard: StdERC20, sig: "approve(address spender)"}, // without an amount: unlimited (MKR and other DSTokens)
 	{standard: StdERC721, sig: "safeTransferFrom(address from, address to, uint256 tokenId)"},
 	{standard: StdERC721, sig: "safeTransferFrom(address from, address to, uint256 tokenId, bytes data)"},
 	{standard: StdERC721or1155, sig: "setApprovalForAll(address operator, bool approved)"},
@@ -65,6 +71,14 @@ var builtinSpecs = []spec{
 	{standard: StdPermit2, sig: "permitTransferFrom(((address token, uint256 amount)[] permitted, uint256 nonce, uint256 deadline) permit, (address to, uint256 requestedAmount)[] transferDetails, address owner, bytes signature)"},
 	{standard: StdPermit2, sig: "lockdown((address token, address spender)[] approvals)"},
 	{standard: StdPermit2, sig: "invalidateNonces(address token, address spender, uint48 newNonce)"},
+
+	// --- Acting for someone inside an application ---
+	{standard: StdAccountControl, sig: "setOperator(address operator, bool approved)"},            // ERC-6909, Uniswap V4
+	{standard: StdAccountControl, sig: "allow(address manager, bool isAllowed)"},                  // Compound V3
+	{standard: StdAccountControl, sig: "setAuthorization(address authorized, bool isAuthorized)"}, // Morpho
+	{standard: StdAccountControl, sig: "approveDelegation(address delegatee, uint256 amount)"},    // Aave debt tokens
+	{standard: StdCryptoPunks, sig: "offerPunkForSale(uint256 punkIndex, uint256 minSalePriceInWei)"},
+	{standard: StdCryptoPunks, sig: "offerPunkForSaleToAddress(uint256 punkIndex, uint256 minSalePriceInWei, address toAddress)"},
 
 	// --- WETH ---
 	{standard: StdWETH, sig: "deposit()"},
@@ -93,6 +107,8 @@ var builtinSpecs = []spec{
 	{standard: StdUniV3Router, sig: "unwrapWETH9(uint256 amountMinimum, address recipient)"},
 	{standard: StdUniV3Router, sig: "sweepToken(address token, uint256 amountMinimum, address recipient)"},
 	{standard: StdUniV3Router, sig: "refundETH()"},
+	{standard: StdUniV3Position, sig: "decreaseLiquidity((uint256 tokenId, uint128 liquidity, uint256 amount0Min, uint256 amount1Min, uint256 deadline) params)"},
+	{standard: StdUniV3Position, sig: "collect((uint256 tokenId, address recipient, uint128 amount0Max, uint128 amount1Max) params)"},
 
 	// --- Uniswap SwapRouter02 (no deadline in params) ---
 	{standard: StdUniRouter02, sig: "exactInputSingle((address tokenIn, address tokenOut, uint24 fee, address recipient, uint256 amountIn, uint256 amountOutMinimum, uint160 sqrtPriceLimitX96) params)"},
@@ -123,6 +139,9 @@ var builtinSpecs = []spec{
 	{standard: StdOwnable, sig: "transferOwnership(address newOwner)"},
 	{standard: StdOwnable, sig: "renounceOwnership()"},
 	{standard: StdOwnable, sig: "acceptOwnership()"},
+	{standard: StdOwnable, sig: "setOwner(address newOwner)"},               // DSProxy and other DSAuth contracts
+	{standard: StdOwnable, sig: "setOwner(bytes32 node, address newOwner)"}, // ENS registry
+	{standard: StdOwnable, sig: "grantRole(bytes32 role, address account)"}, // AccessControl
 	{standard: StdProxy, sig: "upgradeTo(address newImplementation)"},
 	{standard: StdProxy, sig: "upgradeToAndCall(address newImplementation, bytes data)", nested: NestedUpgradeAndCall, argIndex: []int{1}},
 	{standard: StdProxy, sig: "changeAdmin(address newAdmin)"},

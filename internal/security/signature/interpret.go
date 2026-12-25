@@ -1,6 +1,7 @@
 package signature
 
 import (
+	"bytes"
 	"errors"
 	"fmt"
 	"math/big"
@@ -10,11 +11,15 @@ import (
 	"unicode"
 	"unicode/utf8"
 
+	"github.com/ethereum/go-ethereum/accounts/abi"
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
+	"github.com/pri-3x/txshield/internal/decoder"
 	"github.com/pri-3x/txshield/internal/logging"
+	"github.com/pri-3x/txshield/internal/security/approvals"
 	"github.com/pri-3x/txshield/internal/security/core"
+	"github.com/pri-3x/txshield/internal/security/known"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
 	"github.com/pri-3x/txshield/pkg/txerrors"
@@ -53,6 +58,28 @@ const (
 	// CoW Swap (GPv2Order.sol)
 	typeCoW = "Order(address sellToken,address buyToken,address receiver,uint256 sellAmount,uint256 buyAmount,uint32 validTo,bytes32 appData,uint256 feeAmount,string kind,bool partiallyFillable,string sellTokenBalance,string buyTokenBalance)"
 
+	// 1inch limit orders and Fusion (OrderLib.sol of the routers v6 and v5)
+	type1inchV6 = "Order(uint256 salt,address maker,address receiver,address makerAsset,address takerAsset,uint256 makingAmount,uint256 takingAmount,uint256 makerTraits)"
+	type1inchV5 = "Order(uint256 salt,address makerAsset,address takerAsset,address maker,address receiver,address allowedSender,uint256 makingAmount,uint256 takingAmount,uint256 offsets,bytes interactions)"
+	// 0x v4 (LibNativeOrder.sol)
+	type0xLimit = "LimitOrder(address makerToken,address takerToken,uint128 makerAmount,uint128 takerAmount,uint128 takerTokenFeeAmount,address maker,address taker,address sender,address feeRecipient,bytes32 pool,uint64 expiry,uint256 salt)"
+	type0xRFQ   = "RfqOrder(address makerToken,address takerToken,uint128 makerAmount,uint128 takerAmount,address maker,address taker,address txOrigin,bytes32 pool,uint64 expiry,uint256 salt)"
+	// Blur (OrderStructs.sol)
+	typeBlur = "Order(address trader,uint8 side,address matchingPolicy,address collection,uint256 tokenId,uint256 amount,address paymentToken,uint256 price,uint256 listingTime,uint256 expirationTime,Fee[] fees,uint256 salt,bytes extraParams,uint256 nonce)Fee(uint16 rate,address recipient)"
+
+	// Permissions to act for the signer: Morpho, Compound V3, Aave's debt
+	// tokens, and ERC-7710 delegations of smart accounts.
+	typeMorphoAuth   = "Authorization(address authorizer,address authorized,bool isAuthorized,uint256 nonce,uint256 deadline)"
+	typeCompoundAuth = "Authorization(address owner,address manager,bool isAllowed,uint256 nonce,uint256 expiry)"
+	typeAaveCredit   = "DelegationWithSig(address delegatee,uint256 value,uint256 nonce,uint256 deadline)"
+	typeDelegation   = "Delegation(address delegate,address delegator,bytes32 authority,Caveat[] caveats,uint256 salt)Caveat(address enforcer,bytes terms)"
+
+	// Calls that someone else sends for the signer. Forwarders add fields of
+	// their own, so only the start of their type is fixed (ERC-2771).
+	typeMetaTx    = "MetaTransaction(uint256 nonce,address from,bytes functionSignature)"
+	prefixForward = "ForwardRequest(address from,address to,uint256 value,"
+	typeUserOp    = "PackedUserOperation(address sender,uint256 nonce,bytes initCode,bytes callData,bytes32 accountGasLimits,uint256 preVerificationGas,bytes32 gasFees,bytes paymasterAndData)"
+
 	typeSafeTx = "SafeTx(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address refundReceiver,uint256 nonce)"
 )
 
@@ -80,8 +107,11 @@ type Interpretation struct {
 	// VerifyingContract is the contract that would check the signature.
 	VerifyingContract *common.Address
 	// Decoded carries the message fields for the shared rules.
-	Decoded  *models.DecodedCall
-	SafeTx   *SafeTransaction
+	Decoded *models.DecodedCall
+	SafeTx  *SafeTransaction
+	// Relayed is the call that someone else sends to the network for the
+	// signer, as if the signer had made it.
+	Relayed  *models.Transaction
 	Warnings []string
 }
 
@@ -221,6 +251,22 @@ func (r *reader) classify(t *typed) {
 		r.orders()
 	case ts == typeCoW && common.HexToAddress(r.contract) == cowSettlement:
 		r.cowOrder()
+	case ts == type1inchV6 || ts == type1inchV5:
+		r.limitOrder("1inch", "makerAsset", "takerAsset", "makingAmount", "takingAmount")
+	case ts == type0xLimit || ts == type0xRFQ:
+		r.limitOrder("0x", "makerToken", "takerToken", "makerAmount", "takerAmount")
+	case ts == typeBlur:
+		r.blurOrder()
+	case ts == typeMorphoAuth:
+		r.control("morpho", "authorizer", "authorized", "isAuthorized", "deadline", approvals.PowerAccount)
+	case ts == typeCompoundAuth:
+		r.control("compound-v3", "owner", "manager", "isAllowed", "expiry", approvals.PowerAccount)
+	case ts == typeAaveCredit:
+		r.control("aave", "", "delegatee", "value", "deadline", approvals.PowerBorrow)
+	case ts == typeDelegation:
+		r.control("erc7710", "delegator", "delegate", "", "", approvals.PowerAct)
+	case ts == typeMetaTx || ts == typeUserOp || strings.HasPrefix(ts, prefixForward):
+		r.relayed(t)
 	case ts == typeSafeTx:
 		r.safe()
 	default:
@@ -332,8 +378,10 @@ func (r *reader) orders() {
 		}
 		cons, _ := param(c, "consideration")
 		for _, it := range structs(cons) {
-			if addrOf(it, "recipient") == o.Offerer {
-				o.Incoming = append(o.Incoming, item(it, false, "", o.Offerer))
+			if to := addrOf(it, "recipient"); to == o.Offerer {
+				o.Incoming = append(o.Incoming, item(it, false, "", to))
+			} else {
+				o.Others = append(o.Others, item(it, false, "", to))
 			}
 		}
 		f.Orders = append(f.Orders, o)
@@ -368,18 +416,212 @@ func (r *reader) cowOrder() {
 		Asset: models.AssetRef{Kind: models.AssetERC20, Address: r.addr("sellToken")}, Amount: models.QuantityFromBig(sold), From: signer,
 	}}}
 	r.sum.Description = "Sell tokens on CoW Swap"
-	if receiver == r.in.From {
-		bought := models.AssetRef{Kind: models.AssetERC20, Address: r.addr("buyToken")}
-		if common.HexToAddress(bought.Address) == nativeMarker {
-			bought = models.AssetRef{Kind: models.AssetNative}
+	r.oneOrder(o, models.SignedAsset{Asset: currency(r.addr("buyToken")), Amount: models.QuantityFromBig(r.big("buyAmount")), To: receiver.Hex()})
+}
+
+// currency is what an address stands for as a means of payment.
+func currency(token string) models.AssetRef {
+	if a := common.HexToAddress(token); a == nativeMarker || a == (common.Address{}) {
+		return models.AssetRef{Kind: models.AssetNative}
+	}
+	return models.AssetRef{Kind: models.AssetERC20, Address: token}
+}
+
+// oneOrder records an order with what it pays, to the offerer or to others.
+func (r *reader) oneOrder(o interfaces.SignedOrder, pays ...models.SignedAsset) {
+	for _, p := range pays {
+		if p.To == o.Offerer {
+			o.Incoming = append(o.Incoming, p)
+			continue
 		}
-		o.Incoming = []models.SignedAsset{{Asset: bought, Amount: models.QuantityFromBig(r.big("buyAmount")), To: signer}}
-	} else {
-		r.sum.Description += "; the proceeds go to " + receiver.Hex()
+		o.Others = append(o.Others, p)
+	}
+	if len(o.Incoming) == 0 && len(o.Others) > 0 {
+		r.sum.Description += "; the proceeds go to " + o.Others[0].To
+	}
+	if common.HexToAddress(o.Offerer) != r.in.From {
+		r.warn("the order is made by %s, not by the signing account", o.Offerer)
 	}
 	f := &r.out.Facts
 	f.Orders, f.Outgoing, f.Incoming = []interfaces.SignedOrder{o}, o.Outgoing, o.Incoming
 }
+
+// limitOrder reads an order that swaps one token for another at a fixed rate.
+func (r *reader) limitOrder(app, giveToken, getToken, giveAmount, getAmount string) {
+	r.sum.Kind, r.sum.Standard = models.SignatureMarketplaceOrder, strings.ToLower(app)
+	r.sum.Description = "Sell tokens on " + app
+	if v := r.big("expiry"); v.Sign() > 0 {
+		r.validUntil(v, false)
+	}
+	maker := r.addr("maker")
+	receiver := maker
+	if a := common.HexToAddress(r.addr("receiver")); a != (common.Address{}) { // zero means the maker
+		receiver = a.Hex()
+	}
+	if receiver != maker && app == "1inch" && known.Name(r.out.ChainID, common.HexToAddress(receiver)) == app {
+		r.warn("the order pays through 1inch's fee contract; who it passes the money on to is not part of the message")
+		receiver = maker
+	}
+	// makerTraits says whether the order comes with extra data
+	// (MakerTraitsLib.sol, _HAS_EXTENSION_FLAG).
+	extended := r.big("makerTraits").Bit(249) == 1
+	r.oneOrder(interfaces.SignedOrder{Offerer: maker, PassesOn: extended && receiver != maker, Outgoing: []models.SignedAsset{{
+		Asset: models.AssetRef{Kind: models.AssetERC20, Address: r.addr(giveToken)}, Amount: models.QuantityFromBig(r.big(giveAmount)), From: maker,
+	}}}, models.SignedAsset{Asset: currency(r.addr(getToken)), Amount: models.QuantityFromBig(r.big(getAmount)), To: receiver})
+}
+
+// blurOrder reads a listing (side 1) or a bid (side 0) on Blur.
+func (r *reader) blurOrder() {
+	r.sum.Kind, r.sum.Standard = models.SignatureMarketplaceOrder, "blur"
+	r.validUntil(r.big("expirationTime"), false)
+	trader := r.addr("trader")
+	nft := models.SignedAsset{Asset: models.AssetRef{Kind: models.AssetERC721, Address: r.addr("collection"), TokenID: models.QuantityFromBig(r.big("tokenId"))}, Amount: "1"}
+	price := models.SignedAsset{Asset: currency(r.addr("paymentToken")), Amount: models.QuantityFromBig(r.big("price"))}
+	if r.big("side").Sign() == 0 {
+		r.sum.Description = "Bid for an NFT on Blur"
+		price.From, nft.To = trader, trader
+		r.oneOrder(interfaces.SignedOrder{Offerer: trader, Outgoing: []models.SignedAsset{price}}, nft)
+		return
+	}
+	r.sum.Description = "List an NFT for sale on Blur"
+	nft.From, price.To = trader, trader
+	left := r.big("price")
+	pays := []models.SignedAsset{}
+	for _, fee := range r.list("fees") { // a rate in hundredths of a percent
+		cut := new(big.Int).Mul(r.big("price"), bigOf(fee, "rate"))
+		cut.Quo(cut, big.NewInt(10_000))
+		left.Sub(left, cut)
+		pays = append(pays, models.SignedAsset{Asset: price.Asset, Amount: models.QuantityFromBig(cut), To: addrOf(fee, "recipient")})
+	}
+	if left.Sign() < 0 {
+		left.SetInt64(0)
+	}
+	price.Amount = models.QuantityFromBig(left)
+	r.oneOrder(interfaces.SignedOrder{Offerer: trader, Outgoing: []models.SignedAsset{nft}}, append(pays, price)...)
+}
+
+// control reads a permission to act for the signer in an application. Empty
+// names stand for fields that the message does not have.
+func (r *reader) control(standard, owner, delegate, on, deadline, power string) {
+	r.sum.Kind, r.sum.Standard = models.SignatureAccountPermission, standard
+	c := &interfaces.Control{Contract: common.HexToAddress(r.contract), Owner: r.in.From, Delegate: common.HexToAddress(r.addr(delegate)), Power: power,
+		Limited: len(r.list("caveats")) > 0}
+	if owner != "" {
+		c.Owner = common.HexToAddress(r.addr(owner))
+	}
+	if deadline != "" {
+		r.validUntil(r.big(deadline), false)
+	}
+	if on != "" && !r.bool(on) && r.big(on).Sign() == 0 {
+		r.sum.Description = fmt.Sprintf("Take back the permission of %s to act for %s", c.Delegate.Hex(), c.Owner.Hex())
+		return
+	}
+	r.sum.Description = fmt.Sprintf("Let %s %s", c.Delegate.Hex(), power)
+	if c.Owner != r.in.From {
+		r.warn("the message is about the account %s, not the signing account", c.Owner.Hex())
+	}
+	r.out.Facts.Control = c
+}
+
+// Functions that smart accounts run calls with, as EntryPoint sends them.
+var (
+	executeOne = mustParse("execute(address to, uint256 value, bytes data)")
+	executeAll = mustParse("executeBatch((address to, uint256 value, bytes data)[] calls)")
+)
+
+func mustParse(sig string) abi.Method {
+	m, err := decoder.ParseSignature(sig)
+	if err != nil {
+		panic(err) // a constant
+	}
+	return m
+}
+
+// relayed reads a call that someone else sends for the signer.
+func (r *reader) relayed(t *typed) {
+	r.sum.Kind, r.sum.Standard = models.SignatureRelayedTransaction, "erc2771"
+	r.sum.Description = "Let someone else send a transaction in the name of the signer"
+	tx := &models.Transaction{ChainID: r.out.ChainID, From: r.in.From, Value: new(big.Int), Block: models.BlockRef{Tag: models.BlockLatest}}
+	bytesOf := func(name string) []byte {
+		v, _ := param(r.msg, name)
+		s, _ := v.(string)
+		return common.FromHex(s)
+	}
+	unreadable := func(why string) {
+		r.opaque(models.SignatureRelayedTransaction, why, r.sum.Description)
+	}
+	account := r.addr("from")
+	switch t.typeString {
+	case typeMetaTx:
+		if r.contract == "" {
+			unreadable("it does not say which contract it is for")
+			return
+		}
+		to := common.HexToAddress(r.contract)
+		tx.To, tx.Data = &to, bytesOf("functionSignature")
+	case typeUserOp:
+		r.sum.Standard = "erc4337"
+		account = r.addr("sender")
+		tx.From = common.HexToAddress(account)
+		calls, ok := accountCalls(bytesOf("callData"))
+		if !ok {
+			unreadable("it makes your smart account run something that TxShield cannot read")
+			return
+		}
+		tx.SetCalls(calls)
+	default:
+		// Whoever sends it pays the value, so it is no loss to the signer.
+		to := common.HexToAddress(r.addr("to"))
+		tx.To, tx.Data = &to, bytesOf("data")
+	}
+	if t.typeString != typeUserOp && common.HexToAddress(account) != r.in.From {
+		r.warn("the transaction is in the name of %s, not of the signing account; it was judged as sent by that account", account)
+		tx.From = common.HexToAddress(account)
+	}
+	r.validUntil(r.big("deadline"), true)
+	r.out.Relayed = tx
+}
+
+// accountCalls reads the calls that a smart account is told to run.
+func accountCalls(data []byte) ([]models.Call, bool) {
+	if len(data) < 4 {
+		return nil, false
+	}
+	type call struct {
+		To    common.Address
+		Value *big.Int
+		Data  []byte
+	}
+	var got []call
+	switch sel := data[:4]; {
+	case bytes.Equal(sel, executeOne.ID):
+		var one call
+		args, err := executeOne.Inputs.Unpack(data[4:])
+		if err != nil || executeOne.Inputs.Copy(&one, args) != nil {
+			return nil, false
+		}
+		got = []call{one}
+	case bytes.Equal(sel, executeAll.ID):
+		var all struct{ Calls []call }
+		args, err := executeAll.Inputs.Unpack(data[4:])
+		if err != nil {
+			return nil, false
+		}
+		all.Calls = *abi.ConvertType(args[0], new([]call)).(*[]call)
+		got = all.Calls
+	}
+	if len(got) == 0 || len(got) > maxAccountCalls {
+		return nil, false
+	}
+	out := make([]models.Call, len(got))
+	for i, c := range got {
+		out[i] = models.Call{To: c.To, Value: c.Value, Data: c.Data}
+	}
+	return out, true
+}
+
+// maxAccountCalls bounds how many calls of one user operation are analyzed.
+const maxAccountCalls = 32
 
 // item converts an order item. Auction amounts move between a start and an
 // end value; the report shows the one that is worse for the signer.

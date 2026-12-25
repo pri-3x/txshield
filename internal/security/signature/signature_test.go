@@ -40,6 +40,20 @@ func TestTypeHashesMatchDeployedContracts(t *testing.T) {
 		"Safe SAFE_TX_TYPEHASH":                  {typeSafeTx, "0xbb8310d486368db6bd6f849402fdd73ad53d316b5a4b2644ad6efe0f941286d8"},
 		"CoW Swap GPv2Order.TYPE_HASH":           {typeCoW, "0xd5a25ba2e97094ad7d83dc28a6572da797d6b3e7fc6663bd93efb789fc17e489"},
 		"Seaport _ORDER_TYPEHASH":                {typeSeaport, "0xfa445660b7e21515a59617fcd68910b487aa5808b8abda3d78bc85df364b2c2f"},
+		// These were found in the code of the deployed contracts. Polygon's tokens
+		// carry the type string instead of the hash, and the contract of 0x on
+		// Ethereum no longer fills such orders.
+		"1inch v6 order":          {type1inchV6, "0x3af21ec5a20011b88d3b7b4ed7c806cef05a5980cf34974bcd53566a131f7e4c"},
+		"1inch v5 order":          {type1inchV5, "0x0a244ca8a150ac294c14fcff9277051ced9a5b23e966a0ff0522e989da23116c"},
+		"0x v4 limit order":       {type0xLimit, "0xce918627cb55462ddbb85e73de69a8b322f2bc88f4507c52fcad6d4c33c29d49"},
+		"0x v4 RFQ order":         {type0xRFQ, "0xe593d3fdfa8b60e5e17a1b2204662ecbe15c23f2084b9ad5bae40359540a7da9"},
+		"Blur order":              {typeBlur, "0x376bfbc394a7ba7fdf10f224572cef371358e3053e362f4554fcd2ad56329b3f"},
+		"Morpho authorization":    {typeMorphoAuth, "0x81d0284fb0e2cde18d0553b06189d6f7613c96a01bb5b5e7828eade6a0dcac91"},
+		"Compound authorization":  {typeCompoundAuth, "0xab8e80cad03d9def1f2f6f14831e15fd29eb88f59ac40032be3f8047b5ee33ed"},
+		"Aave credit delegation":  {typeAaveCredit, "0x323db0410fecc107e39e2af5908671f4c8d106123b35a51501bb805c5fa36aa0"},
+		"ERC-7710 delegation":     {typeDelegation, "0x88c1d2ecf185adf710588203a5f263f0ff61be0d33da39792cde19ba9aa4331e"},
+		"ERC-4337 user operation": {typeUserOp, "0x29a0bca4af4be3421398da00295e58e6d7de38cb492214754cb6a47507dd6f8e"},
+		"Polygon meta tx":         {typeMetaTx, "0x23d10def3caacba2e4042e0c75d44a42d2558aabcf5ce951d0642a8032e1e653"},
 	} {
 		if got := crypto.Keccak256Hash([]byte(c.typ)).Hex(); got != c.hash {
 			t.Errorf("%s: keccak256 of the type string is %s, the contract uses %s", name, got, c.hash)

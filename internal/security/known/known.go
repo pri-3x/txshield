@@ -58,6 +58,11 @@ var raw = map[string]Contract{
 	"0x1111111254EEB25477B68fb85Ed929f73A960582": {Name: "1inch"},
 	"0x111111125421cA6dc452d289314280a0f8842A65": {Name: "1inch"},
 	"0xDef1C0ded9bec7F1a1670819833240f027b25EfF": {Name: "0x"},
+	// These pass on what an order at 1inch pays, less a fee. The last one is
+	// not in 1inch's documentation; it has the same owner as the exchange.
+	"0x2Ad5004c60e16E54d5007C80CE329Adde5B51Ef5": {Name: "1inch"},
+	"0xc0DFdB9E7a392c3dBBE7c6FBe8FBC1789C9FE05e": {Name: "1inch"},
+	"0x399740157391A9f1bF4E9921a8834f9Bc8f2678e": {Name: "1inch"},
 	// Other exchanges
 	"0x0000000000001fF3684f28c67538d4D072C22734": {Name: "0x", Spender: true},
 	"0xC92E8bdf79f0507f65a392b0ab4667716BFE0110": {Name: "CoW Swap", Spender: true},
@@ -75,11 +80,15 @@ var raw = map[string]Contract{
 	"0xA434D495249abE33E031Fe71a969B81f3c07950D": {Name: "Aave", Spender: true, Deposits: true},
 	"0x893411580e590D62dDBca8a703d61Cc4A8c7b2b9": {Name: "Aave", Spender: true, Deposits: true},
 	"0xC13e21B648A5Ee794902342038FF3aDAB66BE987": {Name: "Spark", Spender: true, Deposits: true},
+	"0xa397a8C2086C554B531c02E29f3291c9704B00c7": {Name: "Compound", Spender: true},
+	"0x38B0C12AB81976e9417D4ebfe2A34DB6DF22e6AD": {Name: "Morpho", Spender: true},
+	"0x02912516d49dE997db75B9D7858faAE59209650B": {Name: "Morpho", Spender: true},
 	// Staking and wrapping
 	"0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84": {Name: "Lido"},
 	"0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0": {Name: "Lido", Spender: true},
 	"0x889edC2eDab5f40e902b864aD4d7AdE8E412F9B1": {Name: "Lido", Spender: true},
 	"0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2": {Name: "WETH"},
+	"0xD4416b13d2b3a9aBae7AcD5D6C2BbDBE25686401": {Name: "ENS", Spender: true},
 	// Bridges
 	"0x4cD00E387622C35bDDB9b4c962C136462338BC31": {Name: "Relay", Spender: true, Deposits: true, Bridge: true},
 	"0xa5F565650890fBA1824Ee0F21EbBbF660a179934": {Name: "Relay"},

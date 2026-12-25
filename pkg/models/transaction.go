@@ -311,7 +311,7 @@ func ParseTransaction(r TransactionRequest, lim ParseLimits) (*Transaction, erro
 	if len(r.Calls) > 0 {
 		calls := parseCalls(r, lim, bad)
 		if len(errs) == 0 {
-			t.setCalls(calls)
+			t.SetCalls(calls)
 			r.To, r.Value, r.Data = "", "", ""
 		}
 	}
@@ -450,8 +450,8 @@ func parseCalls(r TransactionRequest, lim ParseLimits, bad func(field, format st
 	return out
 }
 
-// setCalls makes t a batch. A batch of one is just that call.
-func (t *Transaction) setCalls(calls []Call) {
+// SetCalls makes t a batch. A batch of one is just that call.
+func (t *Transaction) SetCalls(calls []Call) {
 	if len(calls) == 1 {
 		t.To, t.Value, t.Data = &calls[0].To, calls[0].Value, calls[0].Data
 		return

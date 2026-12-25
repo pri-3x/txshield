@@ -13,6 +13,21 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **Sending away everything you have** now stops the request: plain transfers of
+  at least 90 % of a token or of the ETH, and an NFT sent to a personal account
+  (`TXS-VALUE-005`, which scored 8 before).
+- **Trades that give far more than they get** (`TXS-VALUE-006`): compared at
+  market prices, which are read from Uniswap pools through the same RPC endpoint.
+- **Orders that pay far less than they should** (`TXS-SIGN-010`), and orders of
+  1inch, 0x and Blur next to Seaport and CoW Swap.
+- **Permission to act for your account** (`TXS-APPROVAL-009`): the operators and
+  managers of Morpho, Compound and Uniswap v4, borrowing in your name on Aave,
+  ERC-7710 delegations, and CryptoPunks offered for next to nothing.
+- **Calls that someone else sends for you** (`MetaTransaction`, ERC-2771,
+  ERC-4337) are simulated and judged like your own transaction. The new values of
+  `signature.kind` are `account_permission` and `relayed_transaction`.
+- A permission to take a single NFT (`TXS-APPROVAL-008`), and `approve` without an
+  amount.
 - **A permission for everything the wallet holds** (`TXS-APPROVAL-008`): an
   approval or signed permit for at least 90 % of the owner's balance. Before,
   it scored 7 to 11.
@@ -104,6 +119,10 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Fixed
 
+- A payment could hide behind calls that look like plain transfers when the
+  contract kept the money, and the payout of a Uniswap position could go to
+  someone else, both without "nothing comes back" (`TXS-VALUE-003`).
+- `setOwner` and `grantRole` count as an ownership change (`TXS-PATTERN-004`).
 - Extension: a transaction the server could not simulate, for example on a
   network it has no RPC endpoint for, was let through with "No significant
   risks detected" when its score was low. So was a signed token permission whose

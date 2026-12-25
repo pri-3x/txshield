@@ -147,7 +147,14 @@ func TestFalsePositive_NFTApproveWithHugeTokenID(t *testing.T) {
 	if ac.Approvals[0].Kind != models.ApprovalNFTToken || ac.Approvals[0].TokenID == "" {
 		t.Fatalf("grant = %+v", ac.Approvals[0])
 	}
-	only(t, run(t, ac))
+	got := run(t, ac)
+	only(t, got, "TXS-APPROVAL-008")
+	if f := got["TXS-APPROVAL-008"][0]; f.Title != "Permission to take an NFT" || f.Severity != models.SeverityMedium {
+		t.Fatalf("%+v", f)
+	}
+	// OpenSea's contract is how an NFT is sold.
+	conduit := common.HexToAddress("0x1E0049783F008A0085193E00003D00cd54003c71")
+	only(t, run(t, analysis(t, nft, cd(t, "approve(address,uint256)", conduit, id), withStandard(nft, "erc721"))))
 }
 
 func TestFalsePositive_Revocations(t *testing.T) {

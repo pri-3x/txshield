@@ -729,7 +729,7 @@ export interface components {
             domain?: components["schemas"]["SignatureDomain"];
             from: string;
             /** @enum {string} */
-            kind: "token_permission" | "token_transfer" | "marketplace_order" | "safe_transaction" | "sign_in" | "text" | "unknown_typed_data" | "opaque_data";
+            kind: "token_permission" | "token_transfer" | "marketplace_order" | "safe_transaction" | "account_permission" | "relayed_transaction" | "sign_in" | "text" | "unknown_typed_data" | "opaque_data";
             message?: components["schemas"]["DecodedParam"][];
             /** @enum {string} */
             method: "eth_signTypedData_v4" | "eth_signTypedData_v3" | "eth_signTypedData" | "personal_sign" | "eth_sign";

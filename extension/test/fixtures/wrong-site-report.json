@@ -80,6 +80,7 @@
     "TXS-APPROVAL-006",
     "TXS-APPROVAL-007",
     "TXS-APPROVAL-008",
+    "TXS-APPROVAL-009",
     "TXS-INTERACT-001",
     "TXS-INTERACT-002",
     "TXS-INTERACT-004",
@@ -92,6 +93,7 @@
     "TXS-SIGN-007",
     "TXS-SIGN-008",
     "TXS-SIGN-009",
+    "TXS-SIGN-010",
     "reputation:local",
     "reputation:list:example-blocklist",
     "contract-facts"

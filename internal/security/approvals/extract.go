@@ -19,6 +19,7 @@ import (
 // Signatures recognized as grants (canonical form).
 const (
 	sigApprove           = "approve(address,uint256)"
+	sigApproveAll        = "approve(address)"
 	sigIncreaseAllowance = "increaseAllowance(address,uint256)"
 	sigIncreaseApproval  = "increaseApproval(address,uint256)"
 	sigSetApprovalForAll = "setApprovalForAll(address,bool)"
@@ -47,6 +48,12 @@ func Extract(tx *models.Transaction, root *models.DecodedCall, contracts map[com
 		switch {
 		case c.Signature == sigApprove:
 			extractApprove(f, contracts, add)
+		case c.Signature == sigApproveAll:
+			spender, _ := addrParam(c, "spender")
+			add(models.ApprovalGrant{
+				Kind: models.ApprovalERC20, Contract: f.Self.Hex(), Token: f.Self.Hex(),
+				Owner: f.Sender.Hex(), Spender: spender.Hex(), Amount: models.QuantityFromBig(core.MaxUint256), Unlimited: true,
+			})
 		case c.Signature == sigIncreaseAllowance || c.Signature == sigIncreaseApproval:
 			spender, _ := addrParam(c, "spender")
 			amt, _ := bigParam(c, "addedValue")

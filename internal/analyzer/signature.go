@@ -1,9 +1,11 @@
 package analyzer
 
 import (
+	"cmp"
 	"context"
 	"fmt"
 	"math/big"
+	"slices"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -58,9 +60,9 @@ func (a *Analyzer) AnalyzeSignature(ctx context.Context, req SignatureRequest) (
 		if len(roles) > len(addrs) {
 			warnings = append(warnings, fmt.Sprintf("%d addresses involved; only the first %d were checked for reputation and contract facts", len(roles), len(addrs)))
 		}
-		g := a.gather(ctx, m.ChainID, addrs, block, sourceCandidates(tx, m.Decoded, m.Approvals), m.Approvals)
+		g := a.gather(ctx, m.ChainID, addrs, block, orderFacts(m, wanted{source: sourceCandidates(tx, m.Decoded, m.Approvals), grants: m.Approvals}))
 		source = g.source
-		ac.Contracts, ac.Reputation, ac.TokenSupply, ac.TokenBalance = g.contracts, g.reputation, g.grants.supply, g.grants.balance
+		ac.Contracts, ac.Reputation, ac.TokenSupply, ac.TokenBalance, ac.Prices = g.contracts, g.reputation, g.grants.supply, g.grants.balance, g.prices
 		ac.ContractsKnown = a.d.Inspector != nil && g.inspectFailures == 0
 		warnings = append(warnings, g.warnings()...)
 		if a.d.Inspector == nil {
@@ -75,6 +77,11 @@ func (a *Analyzer) AnalyzeSignature(ctx context.Context, req SignatureRequest) (
 	}
 
 	inner, err := a.safeTransaction(ctx, m, req.RequestID, &warnings)
+	if err != nil {
+		return nil, err
+	}
+
+	relayed, err := a.relayedTransaction(ctx, m, req.RequestID)
 	if err != nil {
 		return nil, err
 	}
@@ -95,10 +102,18 @@ func (a *Analyzer) AnalyzeSignature(ctx context.Context, req SignatureRequest) (
 	if inner != nil {
 		findings = append(findings, inner.Findings...)
 	}
+	if relayed != nil {
+		findings = append(findings, relayed.Findings...)
+		warnings = append(warnings, relayed.Warnings...)
+	}
 
 	meta := a.d.SignatureRules.Rules()
 	risk := a.d.Scorer.Score(interfaces.ScoringInput{Findings: findings, FailedRules: failed, EnabledChecks: len(meta)})
-	risk.Confidence = signatureConfidence(m, ac, inner, failed, needsChain)
+	if relayed != nil {
+		m.Approvals = append(m.Approvals, relayed.Approvals...)
+		m.Facts.Outgoing, m.Facts.Incoming = movements(m.Relayed.From, relayed.BalanceChanges)
+	}
+	risk.Confidence = signatureConfidence(m, ac, cmp.Or(inner, relayed), failed, needsChain)
 	findings = scoring.Deduplicate(findings)
 
 	report := &models.SignatureReport{
@@ -175,6 +190,67 @@ func (a *Analyzer) safeTransaction(ctx context.Context, m *signature.Interpretat
 		*warnings = append(*warnings, "the Safe also pays a gas refund to whoever executes the transaction; the amount is not part of this analysis")
 	}
 	return a.Analyze(ctx, req)
+}
+
+// relayedTransaction analyzes the call that someone else sends for the signer,
+// as if the signer sent it. When the simulation could not show what it does,
+// the message counts as one that cannot be read: a score made of nothing found
+// would look like nothing wrong.
+func (a *Analyzer) relayedTransaction(ctx context.Context, m *signature.Interpretation, requestID string) (*models.RiskReport, error) {
+	if m.Relayed == nil {
+		return nil, nil
+	}
+	r, err := a.Analyze(ctx, Request{RequestID: requestID, Simulate: true, deferred: true, Tx: m.Relayed})
+	if err != nil {
+		return nil, err
+	}
+	switch sim := r.Simulation; {
+	case sim != nil && sim.Status == models.SimReverted:
+		m.Facts.Opaque = "it would fail right now, so what it does later is unknown"
+	case sim == nil || sim.Status != models.SimSuccess || sim.Completeness == models.CompletenessNone:
+		m.Facts.Opaque = "it could not be simulated"
+	}
+	return r, nil
+}
+
+// movements splits the simulated balance changes of owner into what is given
+// and what is received.
+func movements(owner common.Address, changes []models.BalanceChange) (out, in []models.SignedAsset) {
+	for _, b := range changes {
+		d, ok := new(big.Int).SetString(string(b.Delta), 10)
+		if !ok || d.Sign() == 0 || common.HexToAddress(b.Owner) != owner {
+			continue
+		}
+		a := models.SignedAsset{Asset: b.Asset, Amount: models.QuantityFromBig(new(big.Int).Abs(d))}
+		if d.Sign() < 0 {
+			a.From = b.Owner
+			out = append(out, a)
+		} else {
+			a.To = b.Owner
+			in = append(in, a)
+		}
+	}
+	return out, in
+}
+
+// orderFacts adds what is needed to judge the price of the signer's orders.
+func orderFacts(m *signature.Interpretation, want wanted) wanted {
+	token := func(a models.SignedAsset) (common.Address, bool) {
+		return common.HexToAddress(a.Asset.Address), a.Asset.Kind == models.AssetERC20 && common.HexToAddress(a.Asset.Address) != (common.Address{})
+	}
+	for _, o := range m.Facts.Orders {
+		for _, a := range slices.Concat(o.Outgoing, o.Incoming, o.Others) {
+			if t, ok := token(a); ok && !slices.Contains(want.priced, t) {
+				want.priced = append(want.priced, t)
+			}
+		}
+		for _, a := range o.Outgoing {
+			if t, ok := token(a); ok && common.HexToAddress(o.Offerer) == m.From && !slices.Contains(want.holdings, interfaces.Holding{Owner: m.From, Token: t}) {
+				want.holdings = append(want.holdings, interfaces.Holding{Owner: m.From, Token: t})
+			}
+		}
+	}
+	return want
 }
 
 func signatureConfidence(m *signature.Interpretation, ac *interfaces.AnalysisContext, inner *models.RiskReport, failed int, needsChain bool) models.Confidence {

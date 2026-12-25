@@ -43,7 +43,7 @@ func Rules(cfg Config) []interfaces.Rule {
 	return []interfaces.Rule{
 		unlimitedRule{}, largeRule{cfg.LargeAllowance}, operatorRule{}, eoaSpenderRule{},
 		flaggedSpenderRule{}, unknownSpenderRule{}, longExpiryRule{cfg.LongExpiry},
-		wholeBalanceRule{cfg.LargeAllowance},
+		wholeBalanceRule{cfg.LargeAllowance}, controlRule{},
 	}
 }
 
@@ -421,7 +421,7 @@ type wholeBalanceRule struct{ threshold *big.Int }
 func (wholeBalanceRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
 		ID: "TXS-APPROVAL-008", Name: "Permission covers everything you hold of this token",
-		Description:       "The amount looks limited, but it is at least 90 % of what the wallet holds of the token. Phishing pages read the balance and ask for exactly that, because an unlimited amount looks suspicious.",
+		Description:       "The amount looks limited, but it is at least 90 % of what the wallet holds of the token, or a whole NFT. Phishing pages read the balance and ask for exactly that, because an unlimited amount looks suspicious.",
 		Category:          models.CategoryApproval,
 		DefaultSeverity:   models.SeverityMedium,
 		DefaultConfidence: models.ConfidenceHigh,
@@ -434,6 +434,16 @@ func (wholeBalanceRule) Metadata() models.RuleMetadata {
 func (r wholeBalanceRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	for _, g := range ac.Approvals {
+		if _, ok := knownSpender(ac, g); g.TokenID != "" && affectsSender(ac, g) && !ok {
+			f := core.NewFinding(r.Metadata(), g.Token, g.Spender, string(g.TokenID))
+			f.Title = "Permission to take an NFT"
+			f.Description = fmt.Sprintf("%s may take NFT #%s of collection %s.", g.Spender, g.TokenID, tokenLabel(g))
+			f.Mitigation = "Continue only if you want to sell or deposit this NFT in this application right now, and you opened its site yourself."
+			f.Evidence = []models.Evidence{grantEvidence(g)}
+			f.Subjects = grantSubjects(g)
+			out = append(out, f)
+			continue
+		}
 		// An unresolved approve() may carry an NFT's ID instead of an amount.
 		if !affectsSender(ac, g) || g.Unlimited || g.Amount == "" || g.Kind == models.ApprovalAmbiguous {
 			continue

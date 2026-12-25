@@ -200,13 +200,65 @@ func isExplicitSend(c *models.DecodedCall) bool {
 	return false
 }
 
+// multicall3 passes on the native currency it is given, and any contract can
+// copy its function names.
+var multicall3 = common.HexToAddress("0xcA11bde05977b3631167028862bE2a173976CA11")
+
+// keepsValue reports whether a call that looks like nothing but plain
+// transfers also pays its target, which the transfers in it do not explain.
+func keepsValue(ac *interfaces.AnalysisContext) bool {
+	for _, tc := range core.TopCalls(ac.Tx, ac.Decoded) {
+		if tc.Value == nil || tc.Value.Sign() == 0 || tc.Call.Kind == models.CallNativeTransfer {
+			continue
+		}
+		passedOn := new(big.Int)
+		if tc.To == multicall3 {
+			for _, c := range tc.Call.Children {
+				if v, ok := new(big.Int).SetString(string(c.Value), 10); ok {
+					passedOn.Add(passedOn, v)
+				}
+			}
+		}
+		if passedOn.Cmp(tc.Value) < 0 {
+			return true
+		}
+	}
+	return false
+}
+
+// payoutElsewhere returns the account that gets what the sender's Uniswap V3
+// position pays out, when that is not the sender.
+func payoutElsewhere(ac *interfaces.AnalysisContext) (common.Address, bool) {
+	collects := false
+	var other common.Address
+	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
+		var v any
+		switch fr.Call.Method {
+		case "collect":
+			params, _ := core.Param(fr.Call, "params")
+			v, _ = core.Field(params, "recipient")
+			collects = collects || fr.Call.Standard == "uniswap-v3-position"
+		case "unwrapWETH9", "sweepToken":
+			v, _ = core.Param(fr.Call, "recipient")
+		default:
+			return
+		}
+		// Zero and the contract itself mean that a later call pays it out.
+		if a, ok := core.AsAddress(v); ok && a != (common.Address{}) && a != ac.Tx.From && a != fr.Self {
+			other = a
+		}
+	})
+	return other, collects && other != (common.Address{})
+}
+
 func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
-	if !simUsable(ac) || isExplicitSend(ac.Decoded) {
+	if !simUsable(ac) || isExplicitSend(ac.Decoded) && !keepsValue(ac) {
 		return nil, nil
 	}
 	outs := outflows(ac)
 	nativeOut := ac.Tx.Value != nil && ac.Tx.Value.Sign() > 0
-	if len(outs) == 0 && !nativeOut {
+	payee, elsewhere := payoutElsewhere(ac)
+	if len(outs) == 0 && !nativeOut && !elsewhere {
 		return nil, nil
 	}
 	for _, t := range ac.Simulation.AssetTransfers {
@@ -222,6 +274,13 @@ func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext)
 		}
 	}
 	f := core.NewFinding(r.Metadata())
+	if len(outs) == 0 && !nativeOut {
+		f.Title = "What you are owed is paid to someone else"
+		f.Description = fmt.Sprintf("The transaction pays out a position of the sender, but to %s. The sender receives nothing.", payee.Hex())
+		f.Mitigation = "Check that this is your own account. If a website filled it in, do not sign."
+		f.Subjects = []string{payee.Hex()}
+		return []models.Finding{f}, nil
+	}
 	parts := []string{}
 	// The call's value usually also appears as a simulated native transfer
 	// from the sender; list it once.
@@ -313,14 +372,111 @@ type fullBalanceRule struct{}
 
 func (fullBalanceRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
-		ID: "TXS-VALUE-005", Name: "Entire token balance leaves the wallet",
-		Description:        "In simulation, the sender's whole balance of a token goes to zero.",
-		Category:           models.CategoryValueTransfer,
-		DefaultSeverity:    models.SeverityLow,
-		DefaultConfidence:  models.ConfidenceHigh,
-		Mitigation:         "Confirm you intend to move your full balance of this token.",
-		FalsePositiveNotes: "Selling or moving a full position is common. Combined with other findings it is a draining signal.",
+		ID: "TXS-VALUE-005", Name: "Entire balance leaves the wallet",
+		Description:       "In simulation, all or nearly all (90 %) of what the sender holds of an asset is sent to someone else with a plain transfer, which brings nothing back. An NFT that is sent to a personal account counts too.",
+		Category:          models.CategoryValueTransfer,
+		DefaultSeverity:   models.SeverityMedium,
+		DefaultConfidence: models.ConfidenceHigh,
+		Mitigation:        "Confirm that you started this transfer yourself and that the receiving address is right. A transfer cannot be taken back.",
+		FalsePositiveNotes: "Moving everything to another wallet of your own looks the same. " +
+			"Severity is low when the whole balance goes into an application instead, such as selling a full position, and for amounts worth less than 0.001 ETH.",
 	}
+}
+
+// wholeBalancePercent is how much of a balance counts as all of it. A little
+// less than everything empties a wallet just as well.
+const wholeBalancePercent = 90
+
+// pettyWei is an amount too small to warn about (0.001 ETH).
+var pettyWei = big.NewInt(1_000_000_000_000_000)
+
+func petty(ac *interfaces.AnalysisContext, a models.AssetRef, amount *big.Int) bool {
+	if a.Kind == models.AssetNative {
+		return amount.Cmp(pettyWei) < 0
+	}
+	p, ok := ac.Prices[common.HexToAddress(a.Address)]
+	return ok && a.Kind == models.AssetERC20 && p.Of(amount).Cmp(pettyWei) < 0
+}
+
+// sent is what plain transfers in the calldata move from the sender to others.
+type sent struct {
+	amounts map[string]*big.Int // by asset key; for ERC-721 by collection
+	to      map[string]common.Address
+	nfts    []sentNFT
+}
+
+type sentNFT struct {
+	collection, to common.Address
+	id             string
+}
+
+func plainTransfers(ac *interfaces.AnalysisContext) sent {
+	out := sent{amounts: map[string]*big.Int{}, to: map[string]common.Address{}}
+	add := func(a models.AssetRef, to common.Address, amount *big.Int) {
+		if to == ac.Tx.From || amount == nil || amount.Sign() <= 0 {
+			return
+		}
+		k := assetKey(a)
+		if out.amounts[k] == nil {
+			out.amounts[k] = new(big.Int)
+		}
+		out.amounts[k].Add(out.amounts[k], amount)
+		out.to[k] = to
+	}
+	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
+		c := fr.Call
+		mine := fr.Sender == ac.Tx.From
+		if c.Kind == models.CallNativeTransfer {
+			value := ac.Tx.Value
+			if fr.Depth > 0 {
+				value, _ = new(big.Int).SetString(string(c.Value), 10)
+			}
+			if mine || fr.Sender == multicall3 {
+				add(models.AssetRef{Kind: models.AssetNative}, fr.Self, value)
+			}
+			return
+		}
+		if c.Kind != models.CallContract || (c.Standard != "erc20" && c.Standard != "erc20|erc721" && c.Standard != "erc721" && c.Standard != "erc1155") {
+			return
+		}
+		to, ok := core.Param(c, "to")
+		if !ok {
+			return
+		}
+		recipient, _ := core.AsAddress(to)
+		if v, ok := core.Param(c, "from"); ok {
+			from, _ := core.AsAddress(v)
+			mine = from == ac.Tx.From
+		}
+		if !mine {
+			return
+		}
+		number := func(name string) *big.Int {
+			v, _ := core.Param(c, name)
+			n, _ := core.AsBig(v)
+			return n
+		}
+		token := fr.Self.Hex()
+		switch c.Method {
+		case "transfer":
+			add(models.AssetRef{Kind: models.AssetERC20, Address: token}, recipient, number("amount"))
+		case "transferFrom":
+			// The number is an amount or an NFT's ID; the simulation tells.
+			n := number("amountOrTokenId")
+			add(models.AssetRef{Kind: models.AssetERC20, Address: token}, recipient, n)
+			if n != nil && recipient != ac.Tx.From {
+				out.nfts = append(out.nfts, sentNFT{fr.Self, recipient, n.String()})
+			}
+		case "safeTransferFrom":
+			if id := number("tokenId"); id != nil && recipient != ac.Tx.From {
+				out.nfts = append(out.nfts, sentNFT{fr.Self, recipient, id.String()})
+			}
+			if id := number("id"); id != nil {
+				add(models.AssetRef{Kind: models.AssetERC1155, Address: token, TokenID: models.QuantityFromBig(id)}, recipient, number("amount"))
+			}
+		}
+	})
+	return out
 }
 
 func (r fullBalanceRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
@@ -328,21 +484,129 @@ func (r fullBalanceRule) Evaluate(_ context.Context, ac *interfaces.AnalysisCont
 		return nil, nil
 	}
 	var out []models.Finding
+	plain := plainTransfers(ac)
 	for _, b := range ac.Simulation.BalanceChanges {
-		if common.HexToAddress(b.Owner) != ac.Tx.From || b.Asset.Kind == models.AssetNative {
+		if common.HexToAddress(b.Owner) != ac.Tx.From {
 			continue
 		}
 		before, ok1 := new(big.Int).SetString(string(b.Before), 10)
 		after, ok2 := new(big.Int).SetString(string(b.After), 10)
-		if !ok1 || !ok2 || before.Sign() <= 0 || after.Sign() != 0 {
+		if !ok1 || !ok2 || before.Sign() <= 0 {
+			continue
+		}
+		lost := new(big.Int).Sub(before, after)
+		most := func(v *big.Int) bool {
+			return new(big.Int).Mul(v, big.NewInt(100)).Cmp(new(big.Int).Mul(before, big.NewInt(wholeBalancePercent))) >= 0
+		}
+		amount := plain.amounts[assetKey(b.Asset)]
+		given := amount != nil && most(amount) && most(lost)
+		// Something else that uses up a balance, such as selling all of it, is
+		// ordinary and only worth a note.
+		if !given && (after.Sign() != 0 || b.Asset.Kind == models.AssetNative) {
 			continue
 		}
 		f := core.NewFinding(r.Metadata(), assetKey(b.Asset))
-		f.Description = fmt.Sprintf("Balance of %s goes from %s to 0.", assetLabel(b.Asset), b.Before)
-		f.Subjects = []string{b.Asset.Address}
+		if given {
+			f.Description = fmt.Sprintf("The transaction sends %s of the %s that the sender has of %s to %s.", amount, before, assetLabel(b.Asset), plain.to[assetKey(b.Asset)].Hex())
+			f.Subjects = []string{plain.to[assetKey(b.Asset)].Hex()}
+		} else {
+			f.Title = "Entire token balance is used"
+			f.Description = fmt.Sprintf("Balance of %s goes from %s to 0.", assetLabel(b.Asset), b.Before)
+			f.Mitigation = "Confirm you intend to move your full balance of this token."
+		}
+		if !given || petty(ac, b.Asset, amount) {
+			f.Severity = models.SeverityLow
+		}
+		if b.Asset.Address != "" {
+			f.Subjects = append(f.Subjects, b.Asset.Address)
+		}
 		f.Evidence = []models.Evidence{core.Evidence("simulation_balance", "pre/post balance from simulation", models.SourceFact,
 			map[string]string{"asset": b.Asset.Address, "before": string(b.Before), "after": string(b.After)})}
 		out = append(out, f)
 	}
-	return out, nil
+	return append(out, r.nfts(ac, plain)...), nil
+}
+
+// nfts reports NFTs that plain transfers hand to a personal account.
+// Applications take NFTs in with the same call, so contracts are left out.
+func (r fullBalanceRule) nfts(ac *interfaces.AnalysisContext, plain sent) []models.Finding {
+	if !ac.ContractsKnown {
+		return nil
+	}
+	var out []models.Finding
+	for _, n := range plain.nfts {
+		if info := ac.Contracts[n.to]; info == nil || info.IsContract {
+			continue
+		}
+		for _, t := range outflows(ac) {
+			if t.Asset.Kind != models.AssetERC721 || common.HexToAddress(t.Asset.Address) != n.collection || string(t.Asset.TokenID) != n.id {
+				continue
+			}
+			f := core.NewFinding(r.Metadata(), assetKey(t.Asset))
+			f.Title = "NFT is sent to another account"
+			f.Description = fmt.Sprintf("The transaction sends %s to %s, a personal account, and nothing comes back for it.", assetLabel(t.Asset), n.to.Hex())
+			f.Subjects = []string{n.to.Hex(), n.collection.Hex()}
+			f.Evidence = []models.Evidence{transferEvidence(t)}
+			out = append(out, f)
+			break
+		}
+	}
+	return out
+}
+
+// --- TXS-VALUE-006 ----------------------------------------------------------
+
+type unfairTradeRule struct{}
+
+func (unfairTradeRule) Metadata() models.RuleMetadata {
+	return models.RuleMetadata{
+		ID: "TXS-VALUE-006", Name: "You give far more than you get",
+		Description:       "In simulation, what comes back to the sender is worth less than half of what leaves, at current market prices. Fake swaps and swaps that pay someone else produce this shape.",
+		Category:          models.CategoryValueTransfer,
+		DefaultSeverity:   models.SeverityHigh,
+		DefaultConfidence: models.ConfidenceMedium,
+		Mitigation:        "Do not sign unless you know where the rest goes. Compare the amounts with a price you look up yourself.",
+		FalsePositiveNotes: "Bridges that return a small remainder, and very large trades of rarely traded tokens, also match. " +
+			"Only on Ethereum, and only when everything that comes back has a market on Uniswap V2 or V3; prices there can differ from other places. A price never lowers another finding.",
+	}
+}
+
+// tradeFloorWei is the smallest trade worth comparing (0.01 ETH).
+var tradeFloorWei = big.NewInt(10_000_000_000_000_000)
+
+func (r unfairTradeRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+	if !simUsable(ac) || len(ac.Prices) == 0 {
+		return nil, nil
+	}
+	if _, ok := known.Deposit(ac); ok {
+		return nil, nil // the rest arrives on another network or stays on deposit
+	}
+	var gives, gets []models.SignedAsset
+	for _, b := range ac.Simulation.BalanceChanges {
+		d, ok := new(big.Int).SetString(string(b.Delta), 10)
+		if !ok || common.HexToAddress(b.Owner) != ac.Tx.From {
+			continue
+		}
+		a := models.SignedAsset{Asset: b.Asset, Amount: models.QuantityFromBig(new(big.Int).Abs(d))}
+		if d.Sign() < 0 {
+			gives = append(gives, a)
+		} else if d.Sign() > 0 {
+			gets = append(gets, a)
+		}
+	}
+	if len(gets) == 0 {
+		return nil, nil // TXS-VALUE-003
+	}
+	paid, _ := core.Worth(ac.Prices, gives, true)
+	back, all := core.Worth(ac.Prices, gets, false)
+	if !all || paid.Cmp(tradeFloorWei) < 0 || new(big.Int).Lsh(back, 1).Cmp(paid) >= 0 {
+		return nil, nil
+	}
+	f := core.NewFinding(r.Metadata())
+	if new(big.Int).Mul(back, big.NewInt(10)).Cmp(paid) < 0 {
+		f.Confidence = models.ConfidenceHigh
+	}
+	f.Description = fmt.Sprintf("At market prices, %s ETH worth of assets leaves the wallet and %s ETH worth comes back.", core.Ether(paid), core.Ether(back))
+	f.Evidence = []models.Evidence{core.Evidence("market_price", "value at Uniswap prices", models.SourceFact, map[string]string{"givesWei": paid.String(), "getsWei": back.String()})}
+	return []models.Finding{f}, nil
 }

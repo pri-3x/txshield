@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math/big"
 	"net"
+	"slices"
 	"strings"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -22,6 +23,7 @@ func Rules() []interfaces.Rule {
 		rule{permitMeta, permits}, rule{transferMeta, transfers}, rule{worthlessOrderMeta, worthlessOrders},
 		rule{blindMeta, blindSignature}, rule{opaqueMeta, opaqueMessage}, rule{wrongSiteMeta, wrongSite},
 		rule{wrongChainMeta, wrongChain}, rule{mismatchMeta, mismatches}, rule{unrecognizedMeta, unrecognized},
+		rule{unfairOrderMeta, unfairOrders},
 	}
 }
 
@@ -173,6 +175,16 @@ func worthlessOrders(meta models.RuleMetadata, s *interfaces.SignatureFacts, ac 
 		if len(o.Incoming) > 0 {
 			f.Description = fmt.Sprintf("The order gives away %d item(s) and pays %s next to nothing.", gives, o.Offerer)
 		}
+		if len(o.Others) > 0 {
+			payee := common.HexToAddress(o.Others[0].To)
+			f.Description += fmt.Sprintf(" The proceeds go to %s.", payee.Hex())
+			if info := ac.Contracts[payee]; o.PassesOn && info != nil && info.IsContract {
+				f.Severity = models.SeverityMedium
+				f.Title = "TxShield cannot see who gets the money for this order"
+				f.Description = fmt.Sprintf("The order pays the contract %s, which should pass the money on. The message does not say to whom.", payee.Hex())
+				f.Mitigation = "Sign only if you placed this order yourself on the exchange's own site."
+			}
+		}
 		for _, a := range o.Outgoing {
 			if a.Asset.Address != "" && len(f.Subjects) < 10 {
 				f.Subjects = append(f.Subjects, a.Asset.Address)
@@ -226,6 +238,11 @@ func opaqueMessage(meta models.RuleMetadata, s *interfaces.SignatureFacts, _ *in
 	}
 	f := core.NewFinding(meta)
 	f.Description = "This message cannot be read: " + s.Opaque + "."
+	if s.Summary.Kind == models.SignatureRelayedTransaction {
+		f.Title = "Nobody can tell what this call would do"
+		f.Description = "Someone else would send a call in your name, and TxShield cannot say what it does: " + s.Opaque + "."
+		f.Mitigation = "Sign only if you know exactly what this application is about to do for you."
+	}
 	return []models.Finding{f}
 }
 
@@ -350,4 +367,113 @@ func unrecognized(meta models.RuleMetadata, s *interfaces.SignatureFacts, _ *int
 	f.Source = models.SourceHeuristic
 	f.Description = "TxShield does not know this message type. Names that suggest it can move assets: " + strings.Join(s.Hints, ", ") + "."
 	return []models.Finding{f}
+}
+
+// --- TXS-SIGN-010 -----------------------------------------------------------
+
+var unfairOrderMeta = models.RuleMetadata{
+	ID: "TXS-SIGN-010", Name: "Order pays you far less than it should",
+	Description:       "The marketplace order pays the account that makes it, but far too little: most of the price goes to someone else, the price is tiny, or the assets are worth much more at current market prices.",
+	Category:          models.CategorySignature,
+	DefaultSeverity:   models.SeverityHigh,
+	DefaultConfidence: models.ConfidenceHigh,
+	Mitigation:        "Do not sign. Compare the price in the order with the price you agreed to on the marketplace.",
+	FalsePositiveNotes: "Splitting a sale with a partner through the order also matches. NFTs that really are worth less than 0.00001 ETH, and bids of nearly a whole token balance, are reported as medium. " +
+		"Market prices are compared only on Ethereum, for tokens with a market on Uniswap V2 or V3.",
+}
+
+var (
+	// tinyPriceWei is 0.00001 ETH. Fewer than 1 in 100 NFT sales on OpenSea
+	// are below it (3,792 sales in December 2026), while 1 in 4 are below
+	// 0.0005 ETH: many NFTs really are worth that little.
+	tinyPriceWei = big.NewInt(10_000_000_000_000)
+	// tradeFloorWei is the smallest trade worth comparing (0.01 ETH).
+	tradeFloorWei = big.NewInt(10_000_000_000_000_000)
+)
+
+// bidPercent is how much of a token balance a bid may take before it counts as
+// all of it.
+const bidPercent = 90
+
+func isNFT(a models.SignedAsset) bool {
+	return a.Asset.Kind == models.AssetERC721 || a.Asset.Kind == models.AssetERC1155
+}
+
+func amountIn(assets []models.SignedAsset, of models.AssetRef) *big.Int {
+	sum := new(big.Int)
+	for _, a := range assets {
+		if v, ok := new(big.Int).SetString(string(a.Amount), 10); ok && a.Asset.Kind == of.Kind && strings.EqualFold(a.Asset.Address, of.Address) {
+			sum.Add(sum, v)
+		}
+	}
+	return sum
+}
+
+func unfairOrders(meta models.RuleMetadata, s *interfaces.SignatureFacts, ac *interfaces.AnalysisContext) []models.Finding {
+	var out []models.Finding
+	for i, o := range s.Orders {
+		if common.HexToAddress(o.Offerer) != ac.Tx.From || !slices.ContainsFunc(o.Incoming, func(a models.SignedAsset) bool { return !worthless(a) }) {
+			continue // an order that pays nothing is TXS-SIGN-003
+		}
+		f := core.NewFinding(meta, fmt.Sprint(i))
+		if why, severity := unfair(o, ac); why != "" {
+			f.Description, f.Severity = why, severity
+			if severity == models.SeverityMedium {
+				f.Title = "Check the price in this order"
+			}
+			for _, a := range o.Outgoing {
+				if a.Asset.Address != "" && len(f.Subjects) < 10 {
+					f.Subjects = append(f.Subjects, a.Asset.Address)
+				}
+			}
+			out = append(out, f)
+		}
+	}
+	return out
+}
+
+// unfair says what is wrong with an order's price, "" when nothing is.
+func unfair(o interfaces.SignedOrder, ac *interfaces.AnalysisContext) (string, models.Severity) {
+	if slices.ContainsFunc(o.Incoming, isNFT) { // a bid: nobody but the bidder knows what the NFT is worth
+		for _, a := range o.Outgoing {
+			held := ac.TokenBalance[interfaces.Holding{Owner: ac.Tx.From, Token: common.HexToAddress(a.Asset.Address)}]
+			if a.Asset.Kind != models.AssetERC20 || held == nil || held.Sign() <= 0 {
+				continue
+			}
+			if spent := amountIn(o.Outgoing, a.Asset); new(big.Int).Mul(spent, big.NewInt(100)).Cmp(new(big.Int).Mul(held, big.NewInt(bidPercent))) >= 0 {
+				return fmt.Sprintf("The order can take %s of the %s that the account has of token %s, in exchange for an NFT that TxShield cannot put a price on.", spent, held, a.Asset.Address), models.SeverityMedium
+			}
+		}
+		return "", 0
+	}
+	for _, a := range o.Others {
+		theirs, mine := amountIn(o.Others, a.Asset), amountIn(o.Incoming, a.Asset)
+		if !isNFT(a) && theirs.Cmp(mine) > 0 && mine.Sign() > 0 {
+			return fmt.Sprintf("Most of the price goes to someone else: %s of %s, and only %s to the account that makes the order.", theirs, currencyName(a.Asset), mine), models.SeverityHigh
+		}
+	}
+	gets, priced := core.Worth(ac.Prices, o.Incoming, false)
+	if !priced {
+		return "", 0
+	}
+	if others, _ := core.Worth(ac.Prices, o.Others, true); others.Cmp(gets) > 0 {
+		return fmt.Sprintf("Most of the price goes to someone else: %s ETH worth, and only %s ETH worth to the account that makes the order.", core.Ether(others), core.Ether(gets)), models.SeverityHigh
+	}
+	if slices.ContainsFunc(o.Outgoing, isNFT) {
+		if gets.Cmp(tinyPriceWei) < 0 {
+			return fmt.Sprintf("The order sells an NFT for %s wei, which is less than 0.00001 of the network's currency.", gets), models.SeverityMedium
+		}
+		return "", 0
+	}
+	if gives, _ := core.Worth(ac.Prices, o.Outgoing, true); gives.Cmp(tradeFloorWei) >= 0 && new(big.Int).Lsh(gets, 1).Cmp(gives) < 0 {
+		return fmt.Sprintf("At market prices, the order gives away %s ETH worth of tokens for %s ETH worth.", core.Ether(gives), core.Ether(gets)), models.SeverityHigh
+	}
+	return "", 0
+}
+
+func currencyName(a models.AssetRef) string {
+	if a.Kind == models.AssetNative {
+		return "the network's currency"
+	}
+	return "token " + a.Address
 }

@@ -13,6 +13,7 @@ export type Needs =
   | "reputation"
   | "simulation"
   | "balances"
+  | "prices"
   | "outcome"
   | "trace"
   | "source"
@@ -56,6 +57,7 @@ export const AREAS: Area[] = [
       { id: "TXS-APPROVAL-006", label: "Approval to an unknown address", needs: "reputation" },
       { id: "TXS-APPROVAL-007", label: "Permission that lasts for months", needs: "calldata" },
       { id: "TXS-APPROVAL-008", label: "Permission for everything you hold", needs: "chain" },
+      { id: "TXS-APPROVAL-009", label: "Lets someone act for your account", needs: "calldata" },
     ],
   },
   {
@@ -81,6 +83,7 @@ export const AREAS: Area[] = [
       { id: "TXS-VALUE-003", label: "Nothing comes back", needs: "simulation" },
       { id: "TXS-VALUE-004", label: "Coins sent to an odd function", needs: "calldata" },
       { id: "TXS-VALUE-005", label: "Whole balance leaves", needs: "balances" },
+      { id: "TXS-VALUE-006", label: "Gives far more than it gets", needs: "prices" },
     ],
   },
   {
@@ -117,6 +120,7 @@ export const SIGNATURE_AREA: Area = {
     { id: "TXS-SIGN-007", label: "Made for another network", needs: "readable" },
     { id: "TXS-SIGN-008", label: "Shown differently than signed", needs: "readable" },
     { id: "TXS-SIGN-009", label: "Unknown message that may move assets", needs: "readable" },
+    { id: "TXS-SIGN-010", label: "Pays far less than it should", needs: "recognized" },
   ],
 };
 
@@ -199,6 +203,8 @@ export function checkResults(report: RiskReport): AreaResult[] {
         return reverted ? "the transaction fails, so nothing moves" : !success ? "not simulated" : noTransfers ? "the network endpoint reports no transfers" : undefined;
       case "balances":
         return missing("simulation") ?? (noBalances ? "this simulator does not track balances" : undefined);
+      case "prices":
+        return missing("balances") ?? (report.transaction.chainId === 1 ? undefined : "market prices are only known on Ethereum");
       case "trace":
         return !(success || reverted) ? "not simulated" : noTrace ? "no call trace from this simulator" : undefined;
       default:

@@ -187,7 +187,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 			}
 			preCh <- g
 		}()
-		g = a.gather(ctx, tx.ChainID, pre, req.BlockNumber, sourceCandidates(tx, decoded, prelim), prelim)
+		g = a.gather(ctx, tx.ChainID, pre, req.BlockNumber, wanted{source: sourceCandidates(tx, decoded, prelim), grants: prelim})
 	}()
 
 	<-simDone
@@ -224,17 +224,26 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 		tm.Tokens = time.Since(t)
 	}()
 
+	var prices map[common.Address]interfaces.TokenPrice
+	pricesDone := make(chan struct{})
+	go func() {
+		defer close(pricesDone)
+		defer func() { _ = recover() }() // a price only ever adds a finding
+		prices = a.prices(ctx, tx.ChainID, req.BlockNumber, tradedTokens(tx.From, sim))
+	}()
+
 	g := <-preCh
 	tm.Context = preDur
 	if extra := missing(all, pre); len(extra) > 0 {
 		t := time.Now()
-		g.merge(a.gather(ctx, tx.ChainID, extra, req.BlockNumber, nil, nil))
+		g.merge(a.gather(ctx, tx.ChainID, extra, req.BlockNumber, wanted{}))
 		tm.Context += time.Since(t)
 	}
+	<-pricesDone
 
 	ac := &interfaces.AnalysisContext{
 		Tx: tx, Decoded: decoded, Simulation: sim, BlockNumber: req.BlockNumber, Now: a.d.Now(),
-		Contracts: g.contracts, Reputation: g.reputation, TokenSupply: g.grants.supply, TokenBalance: g.grants.balance, Deferred: req.deferred,
+		Contracts: g.contracts, Reputation: g.reputation, TokenSupply: g.grants.supply, TokenBalance: g.grants.balance, Prices: prices, Deferred: req.deferred,
 	}
 	if a.d.Reputation != nil {
 		ac.ReputationSources = a.d.Reputation.Sources()
