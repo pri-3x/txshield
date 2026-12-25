@@ -102,11 +102,14 @@ curl -s localhost:8080/api/v1/signatures/analyze -H 'Content-Type: application/j
 
 `signature.kind` is one of `token_permission` (Permit, Permit2),
 `token_transfer` (Permit2 `permitTransferFrom`, EIP-3009), `marketplace_order`
-(Seaport), `safe_transaction`, `sign_in` (EIP-4361), `text`,
+(Seaport, CoW Swap, 1inch, 0x, Blur), `safe_transaction`, `account_permission`
+(lets someone act for the account in an application), `relayed_transaction` (a
+call that someone else sends for the signer), `sign_in` (EIP-4361), `text`,
 `unknown_typed_data` or `opaque_data`. `approvals`, `outgoing` and `incoming`
 list what the signature lets others spend, what leaves, and what comes back.
 A Safe transaction is also analyzed as the transaction it is, in
-`transaction`. Risk, findings and recommendations have the same shape as in
+`transaction`. For a relayed call, the findings, `approvals`, `outgoing` and
+`incoming` are those of the call. Risk, findings and recommendations have the same shape as in
 `/analyze`.
 
 The message, its sender and the site are never written to the database or to

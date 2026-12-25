@@ -125,6 +125,12 @@ const (
 	SignatureMarketplaceOrder SignatureKind = "marketplace_order"
 	// SignatureSafeTransaction approves a Safe multisig transaction.
 	SignatureSafeTransaction SignatureKind = "safe_transaction"
+	// SignatureAccountPermission lets someone act for the signer inside an
+	// application, such as a lending app.
+	SignatureAccountPermission SignatureKind = "account_permission"
+	// SignatureRelayedTransaction is a call that someone else sends to the
+	// network, but that counts as made by the signer.
+	SignatureRelayedTransaction SignatureKind = "relayed_transaction"
 	// SignatureSignIn is an EIP-4361 sign-in message.
 	SignatureSignIn SignatureKind = "sign_in"
 	// SignatureText is readable text with no on-chain meaning of its own.

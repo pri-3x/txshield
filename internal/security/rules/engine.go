@@ -174,7 +174,7 @@ func Default(cfg Config) []interfaces.Rule {
 	rs := approvals.Rules(cfg.Approvals)
 	rs = append(rs,
 		blocklistedRule{}, suspiciousRule{}, unknownTargetRule{}, unverifiedRule{}, calldataToEOARule{}, unexpectedCallsRule{},
-		unexpectedOutflowRule{}, multiAssetOutflowRule{}, netLossRule{}, valueToNonPayableRule{}, fullBalanceRule{},
+		unexpectedOutflowRule{}, multiAssetOutflowRule{}, netLossRule{}, valueToNonPayableRule{}, fullBalanceRule{}, unfairTradeRule{},
 		delegatecallRule{}, signedPermitRule{}, batchRule{}, ownershipRule{}, upgradeRule{}, selfdestructRule{},
 		flashLoanRule{}, embeddedTransferRule{}, trailingDataRule{}, reentrancyRule{},
 		revertRule{},

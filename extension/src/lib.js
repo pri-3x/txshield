@@ -467,6 +467,8 @@
     token_transfer: "signed token transfer",
     marketplace_order: "marketplace order",
     safe_transaction: "multisig transaction",
+    account_permission: "permission to act for your account",
+    relayed_transaction: "transaction that someone sends for you",
     sign_in: "sign-in message",
     text: "text message",
     unknown_typed_data: "unrecognized message",

@@ -115,6 +115,23 @@ type SourceVerifier interface {
 // Holding names one owner's balance of one token.
 type Holding struct{ Owner, Token common.Address }
 
+// TokenPrice is what a token trades for on the open market: Units base units
+// of it for Wei of native currency. Depth is how much native currency the
+// market behind the price could pay out at most; nil means no limit.
+//
+// A market can be manipulated by whoever pays for it, so a price may add a
+// finding but never remove one.
+type TokenPrice struct{ Wei, Units, Depth *big.Int }
+
+// Of returns what amount is worth in wei, not looking at the market's depth.
+func (p TokenPrice) Of(amount *big.Int) *big.Int {
+	if p.Units == nil || p.Units.Sign() == 0 {
+		return new(big.Int)
+	}
+	v := new(big.Int).Mul(amount, p.Wei)
+	return v.Quo(v, p.Units)
+}
+
 // AnalysisContext is the immutable input every rule receives. Rules must
 // treat all fields as read-only; maps may be shared across rules.
 type AnalysisContext struct {
@@ -142,6 +159,9 @@ type AnalysisContext struct {
 	// TokenBalance holds what the owners of the tokens in Approvals have of
 	// them, where it could be read.
 	TokenBalance map[Holding]*big.Int
+	// Prices holds market prices of the tokens that change hands, where a
+	// market with enough money in it exists.
+	Prices map[common.Address]TokenPrice
 	// Signature is set only when a signing request is analyzed. Tx then
 	// carries just the chain, the signer, and the verifying contract, and
 	// Decoded carries the message fields as parameters.
@@ -174,12 +194,31 @@ type SignatureFacts struct {
 	// Hints are the names in an unrecognized message that suggest it can
 	// move assets.
 	Hints []string
+	// Control is set when the message lets someone act for the signer in an
+	// application.
+	Control *Control
 }
 
 // SignedOrder is one marketplace order.
 type SignedOrder struct {
 	Offerer            string
 	Outgoing, Incoming []models.SignedAsset
+	// Others is what the order pays to anyone but the offerer.
+	Others []models.SignedAsset
+	// PassesOn is set when the order pays through a contract that hands the
+	// money on under terms that are not part of the message.
+	PassesOn bool
+}
+
+// Control is a permission to act for someone inside an application: to move
+// what they deposited there, or to borrow in their name.
+type Control struct {
+	Contract, Owner, Delegate common.Address
+	// Power completes "lets the delegate ...".
+	Power string
+	// Limited is set when the permission carries terms of its own, which
+	// TxShield shows but does not judge.
+	Limited bool
 }
 
 // SignatureProblem is one mismatch between a message and its types.

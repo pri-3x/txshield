@@ -10,6 +10,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 	"github.com/ethereum/go-ethereum/common/hexutil"
 
+	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
 )
 
@@ -343,4 +344,43 @@ func NewFinding(meta models.RuleMetadata, keys ...string) models.Finding {
 // Evidence is a shorthand constructor.
 func Evidence(typ, detail string, src models.EvidenceSource, data map[string]string) models.Evidence {
 	return models.Evidence{Type: typ, Detail: detail, Source: src, Data: data}
+}
+
+// Worth adds up what assets are worth in wei, and reports whether all of them
+// have a price. With capped set, no asset counts for more than its market
+// could pay out, so that a pile of junk tokens is not worth a fortune.
+func Worth(prices map[common.Address]interfaces.TokenPrice, assets []models.SignedAsset, capped bool) (*big.Int, bool) {
+	sum, all := new(big.Int), true
+	for _, a := range assets {
+		amount, ok := new(big.Int).SetString(string(a.Amount), 10)
+		if !ok {
+			all = false
+			continue
+		}
+		if a.Asset.Kind == models.AssetNative {
+			sum.Add(sum, amount)
+			continue
+		}
+		p, ok := prices[common.HexToAddress(a.Asset.Address)]
+		if !ok || a.Asset.Kind != models.AssetERC20 {
+			all = false
+			continue
+		}
+		v := p.Of(amount)
+		if capped && p.Depth != nil && v.Cmp(p.Depth) > 0 {
+			v = p.Depth
+		}
+		sum.Add(sum, v)
+	}
+	return sum, all
+}
+
+// Ether renders wei as native currency, to four decimal places.
+func Ether(wei *big.Int) string {
+	s := new(big.Float).Quo(new(big.Float).SetInt(wei), big.NewFloat(1e18)).Text('f', 4)
+	s = strings.TrimSuffix(strings.TrimRight(s, "0"), ".")
+	if s == "0" && wei.Sign() > 0 {
+		return "less than 0.0001"
+	}
+	return s
 }

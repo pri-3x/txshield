@@ -40,7 +40,7 @@ var enumValues = map[reflect.Type][]string{
 	reflect.TypeFor[models.AssetKind]():            {"native", "erc20", "erc721", "erc1155"},
 	reflect.TypeFor[models.ApprovalKind]():         {"erc20_allowance", "erc20_allowance_increase", "erc20_or_erc721_approval", "erc721_token_approval", "operator_approval", "eip2612_permit", "dai_permit", "permit2_allowance", "permit2_permit", "permit2_transfer", "erc721_permit", "operator_permit"},
 	reflect.TypeFor[models.SignatureMethod]():      {"eth_signTypedData_v4", "eth_signTypedData_v3", "eth_signTypedData", "personal_sign", "eth_sign"},
-	reflect.TypeFor[models.SignatureKind]():        {"token_permission", "token_transfer", "marketplace_order", "safe_transaction", "sign_in", "text", "unknown_typed_data", "opaque_data"},
+	reflect.TypeFor[models.SignatureKind]():        {"token_permission", "token_transfer", "marketplace_order", "safe_transaction", "account_permission", "relayed_transaction", "sign_in", "text", "unknown_typed_data", "opaque_data"},
 	reflect.TypeFor[models.ReputationStatus]():     {"unknown", "allowed", "suspicious", "blocked"},
 	reflect.TypeFor[models.ReputationSourceKind](): {"local", "list", "external"},
 	reflect.TypeFor[txerrors.Kind]():               {"invalid_input", "not_found", "payload_too_large", "rate_limited", "unsupported", "unavailable", "timeout", "internal"},

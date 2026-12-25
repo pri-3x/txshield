@@ -8,7 +8,7 @@ import { PERMIT, SIGN_IN } from "./fixtures";
 const ALL = AREAS.flatMap((a) => a.checks.map((c) => c.id));
 
 function report(over: Partial<RiskReport>): RiskReport {
-  return { findings: [], enabledChecks: [...ALL, "reputation:local", "contract-facts"], warnings: [], ...over } as unknown as RiskReport;
+  return { transaction: { chainId: 1 }, findings: [], enabledChecks: [...ALL, "reputation:local", "contract-facts"], warnings: [], ...over } as unknown as RiskReport;
 }
 const state = (r: RiskReport, id: string) => checkResults(r).flatMap((a) => a.results).find((c) => c.id === id)!;
 const sim = (over: object) => ({ status: "success", completeness: "full", backend: "anvil", ...over }) as unknown as RiskReport["simulation"];
@@ -45,6 +45,12 @@ describe("checkResults", () => {
     const trace = report({ simulation: sim({ incompleteReasons: ["balance diffs are not available without a fork (rpc-trace mode)"] }) });
     expect(state(trace, "TXS-VALUE-005").state).toBe("not_run");
     expect(state(trace, "TXS-VALUE-001").state).toBe("clear");
+  });
+
+  it("does not present the price check as passed where no prices are known", () => {
+    const on = (chainId: number) => report({ simulation: sim({}), transaction: { chainId } as RiskReport["transaction"] });
+    expect(state(on(1), "TXS-VALUE-006").state).toBe("clear");
+    expect(state(on(11155111), "TXS-VALUE-006")).toMatchObject({ state: "not_run", reason: "market prices are only known on Ethereum" });
   });
 
   it("marks failed, disabled, and source-less checks as not run", () => {

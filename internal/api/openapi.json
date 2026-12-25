@@ -1639,6 +1639,8 @@
               "token_transfer",
               "marketplace_order",
               "safe_transaction",
+              "account_permission",
+              "relayed_transaction",
               "sign_in",
               "text",
               "unknown_typed_data",

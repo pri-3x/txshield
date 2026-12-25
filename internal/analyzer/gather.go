@@ -6,6 +6,7 @@ import (
 	"math/big"
 	"slices"
 	"sort"
+	"strings"
 	"sync"
 	"time"
 
@@ -27,6 +28,17 @@ type gathered struct {
 	inspectFailures int
 	source          sourceLookups
 	grants          grantFacts
+	prices          map[common.Address]interfaces.TokenPrice
+}
+
+// wanted says which facts gather looks up besides those about addresses.
+type wanted struct {
+	source map[common.Address]bool
+	grants []models.ApprovalGrant
+	// holdings are balances to read, and priced tokens to look up the market
+	// price of, because an order offers or asks for them.
+	holdings []interfaces.Holding
+	priced   []common.Address
 }
 
 // grantFacts is what a token permission is measured against.
@@ -101,9 +113,9 @@ func (a *Analyzer) lookUpSource(ctx context.Context, chainID uint64, addr common
 }
 
 // gather looks up reputation and contract facts for addrs in parallel, the
-// source code of the contracts among those in source, and the supply and the
-// owner's balance of the tokens in grants.
-func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Address, block uint64, source map[common.Address]bool, grants []models.ApprovalGrant) gathered {
+// source code of contracts, the supply and the owner's balance of the tokens in
+// grants, and market prices.
+func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Address, block uint64, want wanted) gathered {
 	g := gathered{contracts: map[common.Address]*models.ContractInfo{}, reputation: map[common.Address][]models.ReputationRecord{}}
 	var wg sync.WaitGroup
 	if a.d.Reputation != nil && len(addrs) > 0 {
@@ -117,14 +129,21 @@ func (a *Analyzer) gather(ctx context.Context, chainID uint64, addrs []common.Ad
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			g.contracts, g.inspectFailures, g.source = a.inspect(ctx, chainID, addrs, block, source)
+			g.contracts, g.inspectFailures, g.source = a.inspect(ctx, chainID, addrs, block, want.source)
 		}()
 	}
-	if a.d.Chains != nil && len(grants) > 0 {
+	if a.d.Chains != nil && len(want.grants)+len(want.holdings) > 0 {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			g.grants = a.grantFacts(ctx, chainID, block, grants)
+			g.grants = a.grantFacts(ctx, chainID, block, want.grants, want.holdings)
+		}()
+	}
+	if len(want.priced) > 0 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			g.prices = a.prices(ctx, chainID, block, want.priced)
 		}()
 	}
 	wg.Wait()
@@ -207,16 +226,17 @@ const (
 // amount of, and what their owners hold, and counts what could not be read.
 // Both are read at the block of the analysis and not cached, because they
 // change.
-func (a *Analyzer) grantFacts(ctx context.Context, chainID, block uint64, grants []models.ApprovalGrant) grantFacts {
-	var held []interfaces.Holding
+func (a *Analyzer) grantFacts(ctx context.Context, chainID, block uint64, grants []models.ApprovalGrant, more []interfaces.Holding) grantFacts {
+	held := more[:min(len(more), maxTokenMetadata):min(len(more), maxTokenMetadata)]
 	for _, g := range grants {
 		h := interfaces.Holding{Owner: common.HexToAddress(g.Owner), Token: common.HexToAddress(g.Token)}
 		if g.Amount == "" || g.Unlimited || g.Revocation || h.Token == (common.Address{}) || slices.Contains(held, h) {
 			continue
 		}
-		if held = append(held, h); len(held) == maxTokenMetadata {
+		if len(held) >= maxTokenMetadata {
 			break
 		}
+		held = append(held, h)
 	}
 	if len(held) == 0 {
 		return grantFacts{}
@@ -263,6 +283,53 @@ func (a *Analyzer) grantFacts(ctx context.Context, chainID, block uint64, grants
 			func(v *big.Int) { out.balance[h] = v })
 	}
 	wg.Wait()
+	return out
+}
+
+// prices reads market prices. They only ever add a finding, so failing to read
+// them is not worth a warning, and one slow endpoint must not hold up a report.
+func (a *Analyzer) prices(ctx context.Context, chainID, block uint64, tokens []common.Address) map[common.Address]interfaces.TokenPrice {
+	if a.d.Chains == nil {
+		return nil
+	}
+	reader, err := a.d.Chains.Reader(chainID)
+	if err != nil {
+		return nil
+	}
+	var blk *big.Int
+	if block > 0 {
+		blk = new(big.Int).SetUint64(block)
+	}
+	ctx, cancel := context.WithTimeout(ctx, tokenMetadataTimeout)
+	defer cancel()
+	out, err := evm.Prices(ctx, reader, chainID, tokens, blk)
+	if err != nil {
+		return nil
+	}
+	return out
+}
+
+// tradedTokens returns the tokens to price for a simulated transaction: those
+// that change hands when the sender both gives and gets something, and those
+// that leave.
+func tradedTokens(owner common.Address, sim *models.SimulationResult) []common.Address {
+	if sim == nil || sim.Status != models.SimSuccess {
+		return nil
+	}
+	var out []common.Address
+	leaves := false
+	for _, b := range sim.BalanceChanges {
+		if common.HexToAddress(b.Owner) != owner {
+			continue
+		}
+		leaves = leaves || strings.HasPrefix(string(b.Delta), "-")
+		if b.Asset.Kind == models.AssetERC20 {
+			out = append(out, common.HexToAddress(b.Asset.Address))
+		}
+	}
+	if !leaves {
+		return nil
+	}
 	return out
 }
 

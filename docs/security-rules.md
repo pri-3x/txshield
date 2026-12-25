@@ -1,6 +1,6 @@
 # Security Rules
 
-TxShield ships 39 rules: 30 judge transactions and 9 judge messages a wallet
+TxShield ships 42 rules: 32 judge transactions and 10 judge messages a wallet
 is asked to sign. Each has a stable ID, default severity and confidence,
 mitigation, and documented false positives. Those strings live in code
 (`Metadata()` of each rule) and are returned in every finding. This page is
@@ -13,7 +13,8 @@ prove malice, and the absence of findings does not prove safety.
 Columns: **Sev/Conf** is default severity / confidence. **Needs** lists the
 inputs a rule requires: `calldata` (always available), `chain` (RPC contract
 facts), `rep` (reputation sources), `source` (source-code verification),
-`sim` (simulation), `message` (the signing request itself).
+`sim` (simulation), `price` (market prices, below), `message` (the signing
+request itself).
 
 In a batch (`calls`), rules about the target look at every call of the batch.
 
@@ -35,7 +36,8 @@ be used after a contract is created there; the report warns that it is missing.
 | TXS-APPROVAL-005 | Approval to a flagged spender | critical/high | rep | Suspicious gives high. Operator allowlists override external opinions. |
 | TXS-APPROVAL-006 | Approval to a spender with no reputation record | low/low | rep | Only when at least one source is configured. |
 | TXS-APPROVAL-007 | Long-lived Permit2 allowance | low/high | calldata | Expiration more than 90 days out, configurable. |
-| TXS-APPROVAL-008 | Permission covers everything you hold of this token | medium/high | chain | A limited amount that is at least 90 % of the owner's balance. Silent for well-known applications (below), but not for a Permit2 transfer, where the signature alone moves the tokens. |
+| TXS-APPROVAL-008 | Permission covers everything you hold of this token | medium/high | chain | A limited amount that is at least 90 % of the owner's balance, or a single NFT. Silent for well-known applications (below), but not for a Permit2 transfer, where the signature alone moves the tokens. |
+| TXS-APPROVAL-009 | Lets someone else act for your account | medium/high | calldata or message | `setAuthorization`, `setOperator`, `allow`, `approveDelegation`, and the signed versions of Morpho, Compound, Aave and ERC-7710. High when it goes to a personal account, low for the helper contracts on the list below. Also CryptoPunks offered for less than 0.01 ETH. |
 
 ### Well-known applications (`internal/security/known`)
 
@@ -53,8 +55,8 @@ absent:
   sender as the beneficiary.
 
 A blocklist entry wins over this list. Contracts that also take tokens through
-signed orders whose price TxShield cannot read (1inch, the old 0x contract,
-UniswapX) are named in the report but keep every finding. Each address was
+signed orders (1inch, the old 0x contract, UniswapX) are named in the report but
+keep every finding. Each address was
 checked against its published source code before it was added.
 
 ## Interactions and reputation (`internal/security/rules/interaction.go`)
@@ -77,9 +79,19 @@ and stay silent when the transaction reverts or simulation did not run.
 |---|---|---|---|---|
 | TXS-VALUE-001 | Unexpected asset leaves the wallet | high/medium | sim | Token not referenced anywhere in calldata (including decoded swap paths, and address-shaped arguments of undecoded calls). Receipt and debt tokens that a well-known lending application destroys do not count. |
 | TXS-VALUE-002 | Several different assets leave the wallet | high/medium | sim | 3 or more distinct assets. |
-| TXS-VALUE-003 | Assets leave and nothing comes back | high/medium | sim | Skipped for explicit sends (transfer, safeTransferFrom, plain ETH). Low when a known function pays into a well-known lending application or bridge on the sender's own behalf. |
+| TXS-VALUE-003 | Assets leave and nothing comes back | high/medium | sim | Skipped for explicit sends (transfer, safeTransferFrom, plain ETH), unless the target keeps the payment for itself. Low when a known function pays into a well-known lending application or bridge on the sender's own behalf. Also when the payout of a Uniswap position goes to someone else. |
 | TXS-VALUE-004 | Native currency sent to a non-payable or unrecognized function | medium/high | calldata | Low confidence for unrecognized functions. |
-| TXS-VALUE-005 | Entire token balance leaves the wallet | low/high | sim | Weak alone; a draining signal in combination. |
+| TXS-VALUE-005 | Entire balance leaves the wallet | low/high | sim | Medium when plain transfers send at least 90 % of a token or of the ETH, or an NFT to a personal account. Low when an application uses the balance (selling everything), or when it is worth less than 0.001 ETH. |
+| TXS-VALUE-006 | You give far more than you get | high/medium | sim + price | What comes back is worth less than half of what is given. Confidence is high below a tenth. Silent below 0.01 ETH, and when anything received has no known price. |
+
+### Market prices (`internal/evm/prices.go`)
+
+VALUE-005, VALUE-006 and SIGN-010 compare amounts at market prices. These are
+read from Uniswap V2 and V3 pools at the block of the analysis, in one call to
+the same RPC endpoint; no price service is asked. Only on Ethereum, for up to 8
+tokens, and only from pools that hold at least 5 ETH. A holding never counts for
+more than its pool could pay. A price can add a finding, never remove one, and
+a token without a price is never guessed.
 
 ## Dangerous patterns (`internal/security/rules/pattern.go`)
 
@@ -88,7 +100,7 @@ and stay silent when the transaction reverts or simulation did not run.
 | TXS-PATTERN-001 | Delegatecall execution | high/high | calldata (+trace, chain) | Decoded delegatecalls (Safe `operation=1`, upgrade-and-call). In traces, a delegatecall into an address supplied in the calldata (arbitrary delegatecall) is high/medium; other delegatecalls to non-implementations are low/low. |
 | TXS-PATTERN-002 | Off-chain signature permit used | info/high | calldata | Amounts and spenders are judged by approval rules. |
 | TXS-PATTERN-003 | Batched execution | info/high | calldata | 2 or more nested calls or router commands. |
-| TXS-PATTERN-004 | Ownership change | medium/high | calldata | transfer/accept/renounce, and changes to who controls a Safe multisig. Adding an owner, swapping one, and enabling a module are high. |
+| TXS-PATTERN-004 | Ownership change | medium/high | calldata | transfer/accept/renounce, `setOwner`, `grantRole`, the owner of an ENS name, and changes to who controls a Safe multisig. Adding an owner, swapping one, and enabling a module are high. |
 | TXS-PATTERN-005 | Proxy upgrade or admin change | high/high | calldata | |
 | TXS-PATTERN-006 | Self-destruct during execution | medium/high | sim (trace) | |
 | TXS-PATTERN-007 | Flash loan | low/medium | calldata/trace | Aave, Balancer, Uniswap V3 `flash`, ERC-3156, V2 flash swaps. |
@@ -106,19 +118,23 @@ and stay silent when the transaction reverts or simulation did not run.
 
 These run on `POST /api/v1/signatures/analyze`, together with the approval
 rules (a permit is an approval), TXS-INTERACT-001, -002, and -004. A Safe
-signature also gets the full analysis of the transaction it approves.
+signature also gets the full analysis of the transaction it approves. So does a
+message that has someone else send a call for the signer (`MetaTransaction`,
+ERC-2771 `ForwardRequest`, ERC-4337 user operations): what that call does is
+simulated and judged as if the signer sent it.
 
 | ID | Name | Sev/Conf | Needs | Notes |
 |---|---|---|---|---|
 | TXS-SIGN-001 | Signature grants a token permission | low/high | message | EIP-2612, DAI, Permit2, ERC-721 and ERC-1155 permits. The approval rules judge spender and amount. |
 | TXS-SIGN-002 | Signature moves tokens directly | medium/high | message | EIP-3009, Permit2 signature transfers. Low with a Permit2 witness (extra terms the receiving contract enforces). |
-| TXS-SIGN-003 | Order gives assets away for nothing | critical/high | message | Seaport orders (single and bulk) and CoW Swap orders that pay the signer nothing or next to nothing, for example because the proceeds go to someone else. |
+| TXS-SIGN-003 | Order gives assets away for nothing | critical/high | message | Orders of Seaport (single and bulk), CoW Swap, 1inch, 0x and Blur that pay the signer nothing or next to nothing, for example because the proceeds go to someone else. Medium when an unknown contract receives them and may pass them on. |
 | TXS-SIGN-004 | Blind signature (eth_sign) | critical/high | message | high/medium when the data is readable text. |
-| TXS-SIGN-005 | Message cannot be read | medium/high | message | A hash or binary data sent through `personal_sign`. |
+| TXS-SIGN-005 | Message cannot be read | medium/high | message | A hash or binary data sent through `personal_sign`, or a call that someone else sends for the signer and that could not be read or simulated. |
 | TXS-SIGN-006 | Sign-in message is for a different site | high/high | message + `origin` | EIP-4361 domain compared with the site that asks. Silent without `origin`. |
 | TXS-SIGN-007 | Signature is for another network | medium/high | message | The EIP-712 domain names another chain than the wallet's. |
 | TXS-SIGN-008 | Message can be shown differently than it is signed | high/high | message | Values that do not fit their type, undeclared or repeated fields, hidden characters. medium/medium when the mismatch is harmless. |
 | TXS-SIGN-009 | Unrecognized message that may move assets | medium/medium | message | Heuristic, from type and field names. |
+| TXS-SIGN-010 | Order pays you far less than it should | high/high | message (+ price) | Most of the price goes to others, or the order pays less than half of the market value. Medium for an NFT sold for less than 0.00001 ETH, and for a bid that uses at least 90 % of a token balance. |
 
 A message TxShield does not recognize, or cannot read, never gets high
 confidence, and its verdict says so.

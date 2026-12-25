@@ -108,6 +108,8 @@ const SIGNATURE_KIND: Record<SignatureReport["signature"]["kind"], string> = {
   token_transfer: "Token transfer",
   marketplace_order: "Marketplace order",
   safe_transaction: "Multisig approval",
+  account_permission: "Account permission",
+  relayed_transaction: "Transaction sent for you",
   sign_in: "Sign-in",
   text: "Text message",
   unknown_typed_data: "Not recognized",
