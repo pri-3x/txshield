@@ -440,7 +440,8 @@
       else if (readable) what = `up to ${formatUnits(a.amount, a.decimals)} ${sym ? token : `of your ${token}`}`;
       else what = `up to ${groupDigits(String(a.amount))} base units of your ${token}`;
       if (everything && what.startsWith("up to")) what += BigInt(a.amount) > BigInt(a.balance) ? ", more than you have" : ", which is all you have";
-      out.push({ spender: named(a.spenderName, a.spender), what, unverified: Boolean(sym), unlimited: Boolean(a.unlimited || a.approved === true), signed: Boolean(a.signed) });
+      const showsSymbol = Boolean(sym) && a.approved !== true && !a.tokenId; // the lines about NFTs name the collection by address
+      out.push({ spender: named(a.spenderName, a.spender), what, unverified: showsSymbol, unlimited: Boolean(a.unlimited || a.approved === true), signed: Boolean(a.signed) });
     }
     return out;
   }

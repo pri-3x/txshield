@@ -32,7 +32,7 @@ The toolbar button shows whether the server answers, which networks it is
 connected to, and from which risk level the full warning appears. The other
 settings are behind the button in its corner.
 
-Status: prototype (v0.1.0). Chrome, Edge, and Brave, version 119 or later
+Status: prototype (v0.2.0). Chrome, Edge, and Brave, version 119 or later
 (Manifest V3). Not yet published to any extension store.
 
 ## Install
