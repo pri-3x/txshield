@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TxShield",
-  "version": "0.1.0",
+  "version": "0.2.0",
   "description": "Checks transactions and signature requests before your wallet opens, and warns about drainers and risky approvals.",
   "minimum_chrome_version": "119",
   "permissions": ["storage", "activeTab"],

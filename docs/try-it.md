@@ -7,7 +7,7 @@ the request and tells you why in plain words.
 It is free, and you need no account and no key. It never sees your private keys
 and cannot send or sign anything.
 
-<img src="images/warning.jpg" alt="A TxShield warning: Don't sign this. It lets a stranger spend every NFT you own in a collection. Score 64 of 100, high risk." width="480">
+<img src="images/warning.jpg" alt="A TxShield warning: Don't sign this. It lets a stranger spend every NFT you own in a collection. Score 90 of 100, critical risk." width="480">
 
 > **This is an early test version.** It misses some scams, so keep checking
 > every request yourself. Please test with an empty wallet, not the one that
@@ -23,7 +23,7 @@ and cannot send or sign anything.
 ## Install (2 minutes)
 
 1. Download
-   **[txshield-extension.zip](https://github.com/pri-3x/txshield/releases/download/extension-v0.1.0/txshield-extension.zip)**.
+   **[txshield-extension.zip](https://github.com/pri-3x/txshield/releases/download/extension-v0.2.0/txshield-extension.zip)**.
 2. Unzip it, and keep the folder somewhere it can stay. The browser loads
    TxShield from it, so deleting the folder removes TxShield.
 3. Open `chrome://extensions` in a new tab (Edge: `edge://extensions`, Brave:
@@ -94,8 +94,13 @@ Only requests to your wallet are sent, never your browsing.
 | "TxShield can't check right now" | The test server is down or was asleep. Try again in a minute. Until then, TxShield stops every request and asks you first. |
 | No TxShield message at all | Click the TxShield button: it says whether the page is protected. Reload the page. Check that TxShield is turned on in `chrome://extensions`. |
 
+**To update,** download the new zip, replace the files in your TxShield folder
+with the new ones, and click the round arrow on TxShield's card in
+`chrome://extensions`. Then reload your open pages. New versions are not
+installed automatically.
+
 **To remove it,** click **Remove** in `chrome://extensions` and delete the
-folder. New versions are not installed automatically.
+folder.
 
 **Found a scam it missed, or a false alarm?** Please
 [open an issue](https://github.com/pri-3x/txshield/issues) with the website and

@@ -145,6 +145,16 @@ describe("viewModel", () => {
     expect(vm.reasons[0].severity).toBe("critical");
   });
 
+  it("explains the * only where a name with one is shown", () => {
+    const grant = { ...approve.approvals[0], symbol: "BAYC", ownerIsSender: true };
+    const whole = lib.viewModel({ ...approve, approvals: [{ ...grant, unlimited: false, amount: undefined, approved: true }] }, {});
+    expect(whole.permissions[0].what).toMatch(/^every NFT you own/);
+    expect(whole.anyUnverified).toBe(false);
+    const coins = lib.viewModel({ ...approve, approvals: [grant] }, {});
+    expect(coins.permissions[0].what).toContain("BAYC*");
+    expect(coins.anyUnverified).toBe(true);
+  });
+
   it("never calls a transaction safe", () => {
     for (const r of [drainer, send, approve, batch, permit, signIn, wrongSite]) {
       const vm = (r.signature ? lib.signatureViewModel : lib.viewModel)(r, {});
