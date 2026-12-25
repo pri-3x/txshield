@@ -102,7 +102,9 @@ therefore at most `medium`.
 | Scenario | Findings | Score |
 |---|---|---|
 | ERC-20 transfer | none | 0, *No significant risks detected by enabled checks* |
-| Unlimited approval to an allowlisted router | APPROVAL-001 medium/high/fact = 22 | 22 moderate |
+| Unlimited approval to an allowlisted address | APPROVAL-001 medium/high/fact = 22 | 22 moderate |
+| Unlimited approval to a well-known application (built-in list) | APPROVAL-001 low/high/fact = 8 | 8 low |
+| Approval of the whole balance to an unknown contract | APPROVAL-008 medium/high/fact (22), APPROVAL-006 and INTERACT-003 low/low/heuristic (3.6 each) | 28 moderate |
 | Unlimited approval to a blocklisted spender | APPROVAL-005 critical/high/fact (85), APPROVAL-001 (22), INTERACT-003 low/low/heuristic (3.6) | 89 critical |
 | Fake `claim()` drainer (simulated) | VALUE-001 x3, -002, -003 (high/medium/fact, 33.75 each before decay), VALUE-004, VALUE-005 | 82 critical |
 | `setApprovalForAll` to an account without code | APPROVAL-003 high/high/fact (45, floor 60), APPROVAL-004 high/medium/fact (33.75) | 64 high |

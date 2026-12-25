@@ -87,6 +87,9 @@ func str(raw json.RawMessage) (string, bool) {
 
 var (
 	identifier = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$]*$`)
+	// Hyperliquid names its types "HyperliquidTransaction:Withdraw". Wallets
+	// accept that, and a colon cannot change how the type is encoded.
+	typeName   = regexp.MustCompile(`^[A-Za-z_$][A-Za-z0-9_$:]*$`)
 	arraySplit = regexp.MustCompile(`^(.*)\[([0-9]*)\]$`)
 	hexAddress = regexp.MustCompile(`^0x[0-9a-fA-F]{40}$`)
 	decimal    = regexp.MustCompile(`^-?[0-9]{1,78}$`)
@@ -184,7 +187,7 @@ func (p *parser) readTypes(raw json.RawMessage) error {
 		if err := json.Unmarshal(rawFields, &list); err != nil {
 			return fmt.Errorf("the type %q is not a list of fields", clip(name))
 		}
-		if len(name) > maxNameLen || !identifier.MatchString(name) || isAtomic(name) {
+		if len(name) > maxNameLen || !typeName.MatchString(name) || isAtomic(name) {
 			return fmt.Errorf("it declares a type with the invalid name %q", clip(name))
 		}
 		if total += len(list); total > maxTypeFields {

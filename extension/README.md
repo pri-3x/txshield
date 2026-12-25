@@ -92,7 +92,7 @@ working on the warning's design. The API must allow the page's origin:
 | File | Runs in | Role |
 |---|---|---|
 | `src/inpage.js` | the page's JavaScript world, before any page script | Wraps EIP-1193 providers (`window.ethereum`, EIP-6963 announced providers, and the older `send` / `sendAsync`) so the requests above wait for TxShield. The wallet gets a copy taken before the check, so a page cannot change the request afterwards. A rejection reaches the dApp as error `4001`, the standard "user rejected" code. |
-| `src/content.js` | isolated extension world | Bridges the page and the extension, and draws the warning in a closed shadow root. Runs in embedded frames too; their warnings are drawn on the top page and name the frame that asked. All text is set with `textContent`, and only in system fonts, because a page could replace a named font with one whose letters are swapped. |
+| `src/content.js` | isolated extension world | Bridges the page and the extension, and draws the warning in a closed shadow root, as a modal dialog in the browser's top layer. The page can neither style it, cover it, nor take the focus from it: if something is drawn over it, the warning is raised again, and "Continue" works only after it has really been in view for half a second. If the page removes or keeps covering it, the request is rejected. Runs in embedded frames too; their warnings are drawn on the top page and name the frame that asked. All text is set with `textContent`, and only in system fonts, because a page could replace a named font with one whose letters are swapped. |
 | `src/background.js` | extension service worker | Holds the settings and calls `POST /api/v1/analyze` or `/api/v1/signatures/analyze`. Pages never see the API URL or key. |
 | `src/popup.html`, `src/options.html` | the toolbar popup and the settings page | Share `src/theme.css` (the dashboard's look, with its fonts in `src/fonts`) and `src/settings.js`. |
 | `src/lib.js` | everywhere | Pure logic: request building, the warn/allow decision, and the plain-language view of a report. |
@@ -118,13 +118,18 @@ and cannot sign or send anything itself.
   the wallet before the extension loads, or by answering its messages
   itself) can bypass it. Wallet-level integration, such as a MetaMask Snap,
   is the robust option.
+- **Pages that were already open** when the extension was installed or updated
+  are not covered until they are reloaded. The popup says so and offers to
+  reload the page (this is what the `activeTab` permission is for; it shows the
+  page's address to the extension only while the popup is open).
 - **Not every message can be explained.** Message formats TxShield does not
   know are reported as unknown, with their fields, not guessed at.
 - **Wallet Connect and other wallets outside the page** (a phone wallet
   paired by QR code) do not go through the browser's wallet API, so their
   requests are not seen.
-- **Detection is not exhaustive.** A low score means no significant risks
-  were detected by the enabled checks, not that a transaction is safe.
+- **Detection is not exhaustive.** Below your warning level you get a short
+  notice that says what leaves the wallet and who gets it. It never means that
+  a request is safe.
 - **Token names are unverified.** Symbols and decimals come from the token
   contract, so they are marked `*`.
 

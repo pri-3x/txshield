@@ -50,10 +50,20 @@ const (
 	typeSeaport       = orderComponents + considerationItem + offerItem
 	suffixBulk        = " tree)" + considerationItem + offerItem + orderComponents
 
+	// CoW Swap (GPv2Order.sol)
+	typeCoW = "Order(address sellToken,address buyToken,address receiver,uint256 sellAmount,uint256 buyAmount,uint32 validTo,bytes32 appData,uint256 feeAmount,string kind,bool partiallyFillable,string sellTokenBalance,string buyTokenBalance)"
+
 	typeSafeTx = "SafeTx(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address refundReceiver,uint256 nonce)"
 )
 
 var bulkOrder = regexp.MustCompile(`^BulkOrder\(OrderComponents(\[2\])+$`)
+
+var (
+	// cowSettlement settles CoW Swap orders; it has this address on every network.
+	cowSettlement = common.HexToAddress("0x9008D19f58AAbD9eD0D60971565AA8510560ab41")
+	// nativeMarker stands for the native currency in CoW Swap orders.
+	nativeMarker = common.HexToAddress("0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE")
+)
 
 // maxOrders bounds how many orders of a bulk signature are read.
 const maxOrders = 64
@@ -209,6 +219,8 @@ func (r *reader) classify(t *typed) {
 		r.authorization()
 	case ts == typeSeaport || isBulk(ts):
 		r.orders()
+	case ts == typeCoW && common.HexToAddress(r.contract) == cowSettlement:
+		r.cowOrder()
 	case ts == typeSafeTx:
 		r.safe()
 	default:
@@ -340,6 +352,33 @@ func (r *reader) orders() {
 	default:
 		r.sum.Description = fmt.Sprintf("Place %d orders on Seaport, offering %d item(s) in exchange for %d", len(f.Orders), len(f.Outgoing), len(f.Incoming))
 	}
+}
+
+// cowOrder reads a CoW Swap order: sell at most this much for at least that.
+func (r *reader) cowOrder() {
+	r.sum.Kind, r.sum.Standard = models.SignatureMarketplaceOrder, "cowswap"
+	r.validUntil(r.big("validTo"), false)
+	signer := r.in.From.Hex()
+	receiver := common.HexToAddress(r.addr("receiver"))
+	if receiver == (common.Address{}) { // means the signer
+		receiver = r.in.From
+	}
+	sold := new(big.Int).Add(r.big("sellAmount"), r.big("feeAmount"))
+	o := interfaces.SignedOrder{Offerer: signer, Outgoing: []models.SignedAsset{{
+		Asset: models.AssetRef{Kind: models.AssetERC20, Address: r.addr("sellToken")}, Amount: models.QuantityFromBig(sold), From: signer,
+	}}}
+	r.sum.Description = "Sell tokens on CoW Swap"
+	if receiver == r.in.From {
+		bought := models.AssetRef{Kind: models.AssetERC20, Address: r.addr("buyToken")}
+		if common.HexToAddress(bought.Address) == nativeMarker {
+			bought = models.AssetRef{Kind: models.AssetNative}
+		}
+		o.Incoming = []models.SignedAsset{{Asset: bought, Amount: models.QuantityFromBig(r.big("buyAmount")), To: signer}}
+	} else {
+		r.sum.Description += "; the proceeds go to " + receiver.Hex()
+	}
+	f := &r.out.Facts
+	f.Orders, f.Outgoing, f.Incoming = []interfaces.SignedOrder{o}, o.Outgoing, o.Incoming
 }
 
 // item converts an order item. Auction amounts move between a start and an

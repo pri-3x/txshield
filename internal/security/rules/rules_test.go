@@ -11,6 +11,7 @@ import (
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
+	"github.com/ethereum/go-ethereum/common/hexutil"
 
 	"github.com/pri-3x/txshield/internal/decoder"
 	"github.com/pri-3x/txshield/internal/security/approvals"
@@ -210,7 +211,7 @@ func TestEngineValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("built-in rules invalid: %v", err)
 	}
-	if n := len(eng.Rules()); n != 29 {
+	if n := len(eng.Rules()); n != 30 {
 		t.Fatalf("built-in rule count = %d", n)
 	}
 }
@@ -316,6 +317,82 @@ func TestNetLossCountsNativeOnce(t *testing.T) {
 	if d := got["TXS-VALUE-003"][0].Description; !strings.Contains(d, "1000000000000000 wei of native currency") {
 		t.Fatalf("missing native: %s", d)
 	}
+}
+
+// Paying into a well-known application is ordinary, but only for yourself.
+func TestKnownDeposits(t *testing.T) {
+	aave := common.HexToAddress("0x87870Bca3F3fD6335C3F4ce8392D69350B4fA4E2")
+	relay := common.HexToAddress("0x4cD00E387622C35bDDB9b4c962C136462338BC31")
+	circle := common.HexToAddress("0xBd3fa81B58Ba92a82136038B25aDec7066af3155")
+	aUSDC, debt, zero := common.HexToAddress("0x98C23E9d8f34FEFb1B7BD6a91B7FF122F4e16F5c"), pool, common.Address{}
+	word := func(a common.Address) [32]byte { return common.BytesToHash(a[:]) }
+	n := big.NewInt(1000)
+	withdraw := func(to common.Address) []byte { return cd(t, "withdraw(address,uint256,address)", usdc, n, to) }
+	repay := func(whose common.Address) []byte {
+		return cd(t, "repay(address,uint256,uint256,address)", usdc, n, big.NewInt(2), whose)
+	}
+	bridge := func(to common.Address) []byte {
+		return cd(t, "depositForBurn(uint256,uint32,bytes32,address)", n, uint32(6), word(to), usdc)
+	}
+	deposit := func(whose common.Address) []byte { return cd(t, "depositNative(address,bytes32)", whose, [32]byte{1}) }
+	gives := func(ts ...models.AssetTransfer) opt { return sim(ts, nil, nil) }
+	paid := gives(erc20(usdc, user, aave, "1000"), erc20(debt, user, zero, "1000"))
+	severity := func(to common.Address, value int64, data []byte, opts ...opt) models.Severity {
+		t.Helper()
+		got := runAll(t, ctxFor(t, to, value, data, opts...))
+		has(t, got, "TXS-VALUE-003")
+		return got["TXS-VALUE-003"][0].Severity
+	}
+
+	// Withdrawing destroys the receipt token and pays out.
+	lacks(t, runAll(t, ctxFor(t, aave, 0, withdraw(user), gives(erc20(aUSDC, user, zero, "1000"), erc20(usdc, aUSDC, user, "1000")))), "TXS-VALUE-001", "TXS-VALUE-003")
+	has(t, runAll(t, ctxFor(t, aave, 0, withdraw(attacker), gives(erc20(aUSDC, user, zero, "1000"), erc20(usdc, aUSDC, attacker, "1000")))), "TXS-VALUE-001", "TXS-VALUE-003")
+	// The same call to an unknown contract is judged as before.
+	has(t, runAll(t, ctxFor(t, drainer, 0, withdraw(user), gives(erc20(aUSDC, user, zero, "1000")))), "TXS-VALUE-001", "TXS-VALUE-003")
+
+	lacks(t, runAll(t, ctxFor(t, aave, 0, repay(user), paid)), "TXS-VALUE-001")
+	for name, c := range map[string]struct {
+		got, want models.Severity
+	}{
+		"your own loan":       {severity(aave, 0, repay(user), paid), models.SeverityLow},
+		"a stranger's loan":   {severity(aave, 0, repay(attacker), paid), models.SeverityHigh},
+		"a blocklisted pool":  {severity(aave, 0, repay(user), paid, list(models.ReputationBlocked, aave)), models.SeverityHigh},
+		"another function":    {severity(aave, 0, cd(t, "claim()"), paid), models.SeverityHigh},
+		"a bridge, to you":    {severity(circle, 0, bridge(user), gives(erc20(usdc, user, zero, "1000"))), models.SeverityLow},
+		"a bridge, to others": {severity(circle, 0, bridge(attacker), gives(erc20(usdc, user, zero, "1000"))), models.SeverityHigh},
+		"Relay, for you":      {severity(relay, 1e15, deposit(user), gives()), models.SeverityLow},
+		"Relay, for others":   {severity(relay, 1e15, deposit(attacker), gives()), models.SeverityHigh},
+		"an unknown contract": {severity(drainer, 1e15, deposit(user), gives()), models.SeverityHigh},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s: severity %s, want %s", name, c.got, c.want)
+		}
+	}
+
+	// In a batch, only approvals may come along.
+	batch := func(first models.Call) []models.Finding {
+		tx, err := models.ParseTransaction(models.TransactionRequest{ChainID: 1, From: user.Hex(), Calls: []models.CallRequest{
+			{To: first.To.Hex(), Data: hexutil.Encode(first.Data)}, {To: aave.Hex(), Data: hexutil.Encode(repay(user))},
+		}}, models.ParseLimits{MaxCalldataBytes: 1 << 16})
+		if err != nil {
+			t.Fatal(err)
+		}
+		return runAll(t, build(t, tx, interfaces.DecodeOptions{}, paid))["TXS-VALUE-003"]
+	}
+	if f := batch(models.Call{To: usdc, Data: cd(t, "approve(address,uint256)", aave, n)}); len(f) != 1 || f[0].Severity != models.SeverityLow {
+		t.Errorf("approve and repay: %+v", f)
+	}
+	if f := batch(models.Call{To: drainer, Data: cd(t, "claim()")}); len(f) != 1 || f[0].Severity != models.SeverityHigh {
+		t.Errorf("claim and repay: %+v", f)
+	}
+}
+
+func TestSmartAccountTarget(t *testing.T) {
+	delegated := func(ac *interfaces.AnalysisContext) {
+		ac.ContractsKnown = true
+		ac.Contracts[pool] = &models.ContractInfo{Address: pool.Hex(), Implementation: router.Hex()}
+	}
+	lacks(t, runAll(t, ctxFor(t, pool, 0, cd(t, "claim()"), delegated)), "TXS-INTERACT-005")
 }
 
 func TestFalsePositive_SwapThroughPool(t *testing.T) {

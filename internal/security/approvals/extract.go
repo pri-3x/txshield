@@ -20,6 +20,7 @@ import (
 const (
 	sigApprove           = "approve(address,uint256)"
 	sigIncreaseAllowance = "increaseAllowance(address,uint256)"
+	sigIncreaseApproval  = "increaseApproval(address,uint256)"
 	sigSetApprovalForAll = "setApprovalForAll(address,bool)"
 	sigPermit2612        = "permit(address,address,uint256,uint256,uint8,bytes32,bytes32)"
 	sigPermitDAI         = "permit(address,address,uint256,uint256,bool,uint8,bytes32,bytes32)"
@@ -46,7 +47,7 @@ func Extract(tx *models.Transaction, root *models.DecodedCall, contracts map[com
 		switch {
 		case c.Signature == sigApprove:
 			extractApprove(f, contracts, add)
-		case c.Signature == sigIncreaseAllowance:
+		case c.Signature == sigIncreaseAllowance || c.Signature == sigIncreaseApproval:
 			spender, _ := addrParam(c, "spender")
 			amt, _ := bigParam(c, "addedValue")
 			add(models.ApprovalGrant{

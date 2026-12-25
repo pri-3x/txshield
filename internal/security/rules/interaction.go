@@ -10,6 +10,7 @@ import (
 
 	"github.com/pri-3x/txshield/internal/security/approvals"
 	"github.com/pri-3x/txshield/internal/security/core"
+	"github.com/pri-3x/txshield/internal/security/known"
 	"github.com/pri-3x/txshield/internal/security/reputation"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
@@ -120,8 +121,11 @@ func (r unknownTargetRule) Evaluate(_ context.Context, ac *interfaces.AnalysisCo
 		if seen[c.To] || c.Call.Kind == models.CallNativeTransfer || len(ac.Reputation[c.To]) > 0 {
 			continue
 		}
-		if info := ac.Contracts[c.To]; ac.ContractsKnown && info != nil && !info.IsContract {
+		if info := ac.Contracts[c.To]; ac.ContractsKnown && info != nil && !info.IsContract && info.Implementation == "" {
 			continue // TXS-INTERACT-005 covers calldata to accounts
+		}
+		if known.Name(ac.Tx.ChainID, c.To) != "" {
+			continue
 		}
 		seen[c.To] = true
 		f := core.NewFinding(r.Metadata(), c.To.Hex())
@@ -205,6 +209,9 @@ func (r calldataToEOARule) Evaluate(_ context.Context, ac *interfaces.AnalysisCo
 		info := ac.Contracts[c.To]
 		if seen[c.To] || len(c.Data) == 0 || info == nil || info.IsContract {
 			continue
+		}
+		if info.Implementation != "" {
+			continue // a smart account (EIP-7702) runs the code it points to
 		}
 		seen[c.To] = true
 		f := core.NewFinding(r.Metadata(), c.To.Hex())

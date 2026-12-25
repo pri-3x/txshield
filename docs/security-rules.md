@@ -1,6 +1,6 @@
 # Security Rules
 
-TxShield ships 38 rules: 29 judge transactions and 9 judge messages a wallet
+TxShield ships 39 rules: 30 judge transactions and 9 judge messages a wallet
 is asked to sign. Each has a stable ID, default severity and confidence,
 mitigation, and documented false positives. Those strings live in code
 (`Metadata()` of each rule) and are returned in every finding. This page is
@@ -35,6 +35,27 @@ be used after a contract is created there; the report warns that it is missing.
 | TXS-APPROVAL-005 | Approval to a flagged spender | critical/high | rep | Suspicious gives high. Operator allowlists override external opinions. |
 | TXS-APPROVAL-006 | Approval to a spender with no reputation record | low/low | rep | Only when at least one source is configured. |
 | TXS-APPROVAL-007 | Long-lived Permit2 allowance | low/high | calldata | Expiration more than 90 days out, configurable. |
+| TXS-APPROVAL-008 | Permission covers everything you hold of this token | medium/high | chain | A limited amount that is at least 90 % of the owner's balance. Silent for well-known applications (below), but not for a Permit2 transfer, where the signature alone moves the tokens. |
+
+### Well-known applications (`internal/security/known`)
+
+A short built-in list of contracts on Ethereum, such as Uniswap, Aave, CoW
+Swap, OpenSea, Lido and the main bridges. It never clears a request. For these
+contracts only, findings about *not knowing the other side* are lower or
+absent:
+
+- unlimited, very large, whole-balance and operator permissions
+  (APPROVAL-001, 002, 003, 008), unless a Permit2 allowance lasts for years or
+  a signature moves the tokens directly;
+- "no reputation record" (APPROVAL-006, INTERACT-003);
+- "nothing comes back" and destroyed receipt tokens (VALUE-003, VALUE-001),
+  only for the listed pay-in functions and only when the arguments name the
+  sender as the beneficiary.
+
+A blocklist entry wins over this list. Contracts that also take tokens through
+signed orders whose price TxShield cannot read (1inch, the old 0x contract,
+UniswapX) are named in the report but keep every finding. Each address was
+checked against its published source code before it was added.
 
 ## Interactions and reputation (`internal/security/rules/interaction.go`)
 
@@ -54,9 +75,9 @@ and stay silent when the transaction reverts or simulation did not run.
 
 | ID | Name | Sev/Conf | Needs | Notes |
 |---|---|---|---|---|
-| TXS-VALUE-001 | Unexpected asset leaves the wallet | high/medium | sim | Token not referenced anywhere in calldata (including decoded swap paths, and address-shaped arguments of undecoded calls). |
+| TXS-VALUE-001 | Unexpected asset leaves the wallet | high/medium | sim | Token not referenced anywhere in calldata (including decoded swap paths, and address-shaped arguments of undecoded calls). Receipt and debt tokens that a well-known lending application destroys do not count. |
 | TXS-VALUE-002 | Several different assets leave the wallet | high/medium | sim | 3 or more distinct assets. |
-| TXS-VALUE-003 | Assets leave and nothing comes back | high/medium | sim | Skipped for explicit sends (transfer, safeTransferFrom, plain ETH). |
+| TXS-VALUE-003 | Assets leave and nothing comes back | high/medium | sim | Skipped for explicit sends (transfer, safeTransferFrom, plain ETH). Low when a known function pays into a well-known lending application or bridge on the sender's own behalf. |
 | TXS-VALUE-004 | Native currency sent to a non-payable or unrecognized function | medium/high | calldata | Low confidence for unrecognized functions. |
 | TXS-VALUE-005 | Entire token balance leaves the wallet | low/high | sim | Weak alone; a draining signal in combination. |
 
@@ -91,7 +112,7 @@ signature also gets the full analysis of the transaction it approves.
 |---|---|---|---|---|
 | TXS-SIGN-001 | Signature grants a token permission | low/high | message | EIP-2612, DAI, Permit2, ERC-721 and ERC-1155 permits. The approval rules judge spender and amount. |
 | TXS-SIGN-002 | Signature moves tokens directly | medium/high | message | EIP-3009, Permit2 signature transfers. Low with a Permit2 witness (extra terms the receiving contract enforces). |
-| TXS-SIGN-003 | Order gives assets away for nothing | critical/high | message | Seaport orders, single and bulk, that pay the offerer nothing or next to nothing. |
+| TXS-SIGN-003 | Order gives assets away for nothing | critical/high | message | Seaport orders (single and bulk) and CoW Swap orders that pay the signer nothing or next to nothing, for example because the proceeds go to someone else. |
 | TXS-SIGN-004 | Blind signature (eth_sign) | critical/high | message | high/medium when the data is readable text. |
 | TXS-SIGN-005 | Message cannot be read | medium/high | message | A hash or binary data sent through `personal_sign`. |
 | TXS-SIGN-006 | Sign-in message is for a different site | high/high | message + `origin` | EIP-4361 domain compared with the site that asks. Silent without `origin`. |

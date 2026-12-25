@@ -13,6 +13,17 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **A permission for everything the wallet holds** (`TXS-APPROVAL-008`): an
+  approval or signed permit for at least 90 % of the owner's balance. Before,
+  it scored 7 to 11.
+- **A built-in list of well-known applications** on Ethereum (Uniswap, Aave,
+  CoW Swap, OpenSea, Lido, bridges). Ordinary use of them no longer scores like
+  a request from a stranger. It never clears a request.
+- Reports name these applications (`spenderName`, `toName`) and give the token
+  symbol, decimals and balance with each permission.
+- CoW Swap orders and `increaseApproval` are understood.
+- The popup says when the page in front was open before the extension was, and
+  offers to reload it.
 - **An approval of at least a token's total supply** counts as unlimited
   (`TXS-APPROVAL-002`). Before, 2^64-1 base units of USDC, 18 trillion USDC, scored
   0 because it is not the exact maximum.
@@ -62,6 +73,11 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Changed
 
+- The extension's short notice says what leaves the wallet and who gets it,
+  instead of "No significant risks detected".
+- Fewer false alarms: Hyperliquid's messages, withdrawing from and repaying
+  Aave, bridging with Relay and others, Uniswap v4 sales, and smart accounts
+  (EIP-7702).
 - **TxShield on Railway's free plan** (`deploy/railway/`): a guide and a script
   that prints the settings. For hosts like it, the server can create its own
   tables (`TXSHIELD_DB_MIGRATE`), take the client address from a named header
@@ -123,6 +139,13 @@ The release workflow publishes the section whose heading matches the tag
 - Extension warning no longer labels every target a "contract": it says
   "to 0x…" for plain transfers, "calls 0x…" for function calls (noting an
   address with no code), and "creates a contract" for deployments.
+
+### Security
+
+- **The extension's warning could be hidden, covered or rewritten by the page.**
+  It is now a modal dialog in the browser's top layer, counts only real clicks
+  after it has been in plain view, handles one request at a time, and rejects
+  when the page removes or keeps covering it.
 
 ## [0.1.0] - Unreleased
 

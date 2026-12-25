@@ -38,6 +38,7 @@ func TestTypeHashesMatchDeployedContracts(t *testing.T) {
 		"Permit2 _PERMIT_TRANSFER_FROM_TYPEHASH": {typeTransferFrom, "0x939c21a48a8dbe3a9a2404a1d46691e4d39f6583d6ec6b35714604c986d80106"},
 		"Permit2 _PERMIT_BATCH_TRANSFER_FROM":    {typeBatchTransferFrom, "0xfcf35f5ac6a2c28868dc44c302166470266239195f02b0ee408334829333b766"},
 		"Safe SAFE_TX_TYPEHASH":                  {typeSafeTx, "0xbb8310d486368db6bd6f849402fdd73ad53d316b5a4b2644ad6efe0f941286d8"},
+		"CoW Swap GPv2Order.TYPE_HASH":           {typeCoW, "0xd5a25ba2e97094ad7d83dc28a6572da797d6b3e7fc6663bd93efb789fc17e489"},
 		"Seaport _ORDER_TYPEHASH":                {typeSeaport, "0xfa445660b7e21515a59617fcd68910b487aa5808b8abda3d78bc85df364b2c2f"},
 	} {
 		if got := crypto.Keccak256Hash([]byte(c.typ)).Hex(); got != c.hash {
@@ -292,6 +293,41 @@ func TestSeaportOrders(t *testing.T) {
 	wantRules(t, fs, "003")
 	if len(fs["TXS-SIGN-003"]) != 1 {
 		t.Fatalf("only the worthless order should fire: %+v", fs["TXS-SIGN-003"])
+	}
+}
+
+func TestCoWOrders(t *testing.T) {
+	settlement := "0x9008D19f58AAbD9eD0D60971565AA8510560ab41"
+	zero := common.Address{}.Hex()
+	run := func(contract, receiver, buyToken, buyAmount string) *Interpretation {
+		return interpret(t, input(payload(t, "Order", types(typeCoW), domain(contract), map[string]any{
+			"sellToken": token, "buyToken": buyToken, "receiver": receiver, "sellAmount": "990000000", "buyAmount": buyAmount, "validTo": 1900000000,
+			"appData": "0x" + strings.Repeat("0", 64), "feeAmount": "10000000", "kind": "sell", "partiallyFillable": false, "sellTokenBalance": "erc20", "buyTokenBalance": "erc20",
+		})))
+	}
+	weth := "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"
+	fair := run(settlement, signer, weth, "300000000000000000")
+	if f := fair.Facts; f.Summary.Standard != "cowswap" || len(f.Outgoing) != 1 || f.Outgoing[0].Amount != "1000000000" || len(f.Incoming) != 1 {
+		t.Fatalf("order = %+v", f)
+	}
+	wantRules(t, judge(t, fair))
+	wantRules(t, judge(t, run(settlement, zero, weth, "300000000000000000"))) // the zero address means the signer
+	if in := run(settlement, signer, "0xEeeeeEeeeEeEeeEeEeEeeEEEeeeeEeeeeeeeEEeE", "300000000000000000").Facts.Incoming; in[0].Asset.Kind != models.AssetNative {
+		t.Fatalf("incoming = %+v", in)
+	}
+	wantRules(t, judge(t, run(settlement, spender, weth, "300000000000000000")), "003") // the proceeds go to someone else
+	wantRules(t, judge(t, run(settlement, signer, weth, "1")), "003")                   // sold for nothing
+	// Another contract may treat the same message in its own way.
+	wantRules(t, judge(t, run(spender, signer, weth, "300000000000000000")), "009")
+}
+
+// Hyperliquid's type names contain a colon, which wallets accept.
+func TestColonInTypeName(t *testing.T) {
+	name := "HyperliquidTransaction:UsdSend"
+	m := interpret(t, input(payload(t, name, types(name+"(string hyperliquidChain,string destination,string amount,uint64 time)"), domain(common.Address{}.Hex()),
+		map[string]any{"hyperliquidChain": "Mainnet", "destination": spender, "amount": "5", "time": 1700000000000})))
+	if len(m.Facts.Problems) != 0 || m.Facts.Summary.PrimaryType != name {
+		t.Fatalf("facts = %+v", m.Facts)
 	}
 }
 

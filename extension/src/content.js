@@ -56,7 +56,9 @@
 
   if (!inFrame && chrome.runtime.onMessage) {
     chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
-      if (!msg || msg.type !== "txshield:draw" || sender.id !== chrome.runtime.id || sender.tab) return false;
+      if (!msg || sender.id !== chrome.runtime.id || sender.tab) return false;
+      if (msg.type === "txshield:ping") sendResponse({ ok: true }); // the popup asks whether this page is covered
+      if (msg.type !== "txshield:draw") return false;
       Promise.resolve(draw(msg.view)).then((decision) => sendResponse({ ok: true, decision }));
       return true;
     });
@@ -78,7 +80,7 @@
     if (!res || !res.ok) return fail(res && res.error ? res.error : `TxShield could not check this ${noun}.`);
     const settings = res.settings || {};
     if (lib.decide(res.report, settings.threshold) === "allow") {
-      present({ type: "toast", text: lib.notice(res.report) });
+      present({ type: "toast", text: lib.notice(res.report, settings) });
       return "continue";
     }
     const vm = (built.kind === "signature" ? lib.signatureViewModel : lib.viewModel)(res.report, settings, built.request);
@@ -91,7 +93,7 @@
   // "Geist" whose letters are swapped, and the warning would then be drawn
   // with it. The same reason for !important: the page may style our element.
   const CSS = `
-  :host { all: initial !important; }
+  :host { all: initial !important; direction: ltr !important; unicode-bidi: isolate !important; }
   * { box-sizing: border-box; }
   .low, .error { --tone: 176 188 192; --tone-ink: #dfe5e6; --tint: .35; }
   .moderate { --tone: 240 196 58; --tone-ink: #fbdf85; --tint: .75; }
@@ -99,7 +101,9 @@
   .high { --tone: 242 92 40; --tone-ink: #ffb79c; --tint: 1; }
   .critical { --tone: 240 42 78; --tone-ink: #ffb6c1; --tint: 1.25; }
 
-  .backdrop { position: fixed; inset: 0; z-index: 2147483647; display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(4 6 8 / .78); color: #ccd3d5; font: 15px/1.5 system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
+  dialog { position: fixed; inset: 0; width: 100vw; height: 100vh; max-width: none; max-height: none; margin: 0; border: 0; outline: none; overflow: hidden; }
+  dialog::backdrop { background: none; }
+  .backdrop[open] { display: flex; align-items: center; justify-content: center; padding: 16px; background: rgb(4 6 8 / .78); color: #ccd3d5; font: 15px/1.5 system-ui, sans-serif; -webkit-font-smoothing: antialiased; }
   .card { display: flex; flex-direction: column; width: 100%; max-width: 480px; max-height: calc(100vh - 32px); overflow: hidden; border: 1px solid; border-color: rgb(255 255 255 / .26) rgb(var(--tone) / .42) rgb(var(--tone) / .32) rgb(255 255 255 / .18); border-radius: 24px; background: linear-gradient(160deg, rgb(var(--tone) / calc(.26 * var(--tint))), rgb(var(--tone) / calc(.05 * var(--tint))) 46%, rgb(var(--tone) / calc(.1 * var(--tint)))), #0c0f13; box-shadow: inset 0 1px 0 rgb(255 255 255 / .16), 0 40px 120px -30px rgb(var(--tone) / calc(.5 * var(--tint))), 0 24px 64px rgb(0 0 0 / .6); }
   .scroll { min-height: 0; overflow: auto; padding: 18px 22px 20px; display: flex; flex-direction: column; gap: 18px; }
   .brand { display: flex; align-items: center; gap: 9px; color: #f4f7f5; font-size: 14px; letter-spacing: .05em; }
@@ -147,7 +151,8 @@
   .continue:disabled { color: #a3adb0; border-color: rgb(255 255 255 / .12); background: transparent; cursor: not-allowed; }
   :focus-visible { outline: 2px solid #7fe3cf; outline-offset: 2px; }
 
-  .toast { position: fixed; right: 16px; bottom: 16px; z-index: 2147483647; display: flex; align-items: flex-start; gap: 11px; max-width: min(380px, calc(100vw - 32px)); padding: 13px 18px 13px 14px; border: 1px solid; border-color: rgb(255 255 255 / .24) rgb(255 255 255 / .12) rgb(255 255 255 / .08) rgb(255 255 255 / .16); border-radius: 18px; background: linear-gradient(135deg, rgb(255 255 255 / .1), transparent 50%), #10151a; box-shadow: 0 18px 44px rgb(0 0 0 / .5); color: #f4f7f5; font: 14px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
+  .toast { position: fixed; inset: auto 16px 16px auto; margin: 0; }
+  .toast:popover-open { display: flex; align-items: flex-start; gap: 11px; max-width: min(380px, calc(100vw - 32px)); padding: 13px 18px 13px 14px; border: 1px solid; border-color: rgb(255 255 255 / .24) rgb(255 255 255 / .12) rgb(255 255 255 / .08) rgb(255 255 255 / .16); border-radius: 18px; background: linear-gradient(135deg, rgb(255 255 255 / .1), transparent 50%), #10151a; box-shadow: 0 18px 44px rgb(0 0 0 / .5); color: #f4f7f5; font: 14px/1.45 system-ui, sans-serif; overflow-wrap: anywhere; }
   .toast svg { flex: none; }
   .busy svg { animation: pulse 1.2s ease-in-out infinite alternate; }
   @keyframes pulse { to { opacity: .4; } }
@@ -166,15 +171,21 @@
 
   let sheet = null;
   function mount() {
-    const host = document.createElement("txshield-root");
+    // A plain <div>: a page can register a custom tag name for itself, and
+    // would then be handed the closed shadow root of every such element.
+    const host = document.createElement("div");
+    host.dataset.txshield = "";
     const shadow = host.attachShadow({ mode: "closed" });
     if (!sheet) {
       sheet = new CSSStyleSheet();
       sheet.replaceSync(CSS);
     }
     shadow.adoptedStyleSheets = [sheet];
-    (document.body || document.documentElement).appendChild(host);
-    return { host, shadow };
+    // Not in <body>: whatever hides the body would hide the warning too.
+    document.documentElement.appendChild(host);
+    // A page that shrinks itself with "zoom" must not shrink this.
+    const zoom = host.currentCSSZoom;
+    return { host, shadow, unzoom: zoom > 0 && zoom !== 1 ? String(1 / zoom) : "" };
   }
 
   function el(tag, cls, text) {
@@ -220,21 +231,26 @@
     return box;
   }
 
-  function notice(text, cls) {
+  /** A short message in the corner, in the browser's top layer, above everything on the page. */
+  function corner(text, cls) {
+    const m = mount();
     const t = el("div", cls);
+    t.popover = "manual";
+    t.style.zoom = m.unzoom;
     t.setAttribute("role", "status");
     t.appendChild(logo());
     t.appendChild(el("span", "", text));
-    return t;
+    m.shadow.appendChild(t);
+    t.showPopover();
+    return m.host;
   }
 
   let checking = null;
   function showChecking(noun) {
     hideChecking();
-    checking = mount();
-    checking.shadow.appendChild(notice(`TxShield is checking this ${noun || "request"}…`, "toast busy"));
+    const host = corner(`TxShield is checking this ${noun || "request"}…`, "toast busy");
     // The frame that asked may be gone before it can take the notice down.
-    checking.timer = setTimeout(hideChecking, 15000);
+    checking = { host, timer: setTimeout(hideChecking, 15000) };
   }
   function hideChecking() {
     if (!checking) return;
@@ -244,9 +260,8 @@
   }
 
   function toast(text) {
-    const m = mount();
-    m.shadow.appendChild(notice(text, "toast"));
-    setTimeout(() => m.host.remove(), Math.max(6000, text.length * 60));
+    const host = corner(text, "toast");
+    setTimeout(() => host.remove(), Math.max(6000, text.length * 60));
   }
 
   function section(title, items, cls) {
@@ -266,17 +281,42 @@
     return li;
   }
 
-  /** Shows the warning; resolves "continue" or "reject". */
+  /** Asks about one request at a time, so that no click can answer two of them. */
+  let asking = Promise.resolve();
   function ask(vm) {
+    const answer = asking.then(() => askNow(vm));
+    asking = answer.catch(() => {});
+    return answer;
+  }
+
+  // Registered before the page can register anything, so it hears Escape first.
+  let onEscape = null;
+  window.addEventListener(
+    "keydown",
+    (e) => {
+      if (e.key !== "Escape" || !e.isTrusted || !onEscape) return;
+      e.preventDefault();
+      e.stopImmediatePropagation();
+      onEscape();
+    },
+    true,
+  );
+
+  const SEEN_FOR = 500; // ms the warning must have been in plain view before "Continue" works
+  const MAX_RAISES = 30;
+
+  /** Shows the warning; resolves "continue" or "reject". */
+  function askNow(vm) {
     return new Promise((resolve) => {
-      const { host, shadow } = mount();
-      const previousFocus = document.activeElement;
-      const backdrop = el("div", "backdrop");
+      const { host, shadow, unzoom } = mount();
+      // A modal dialog is drawn above everything, and the page behind it can
+      // neither be clicked nor take the keyboard focus.
+      const backdrop = el("dialog", "backdrop");
+      backdrop.style.zoom = unzoom;
+      backdrop.setAttribute("role", "alertdialog");
+      backdrop.setAttribute("aria-labelledby", "txs-title");
+      backdrop.setAttribute("aria-describedby", "txs-desc");
       const card = el("div", "card");
-      card.setAttribute("role", "alertdialog");
-      card.setAttribute("aria-modal", "true");
-      card.setAttribute("aria-labelledby", "txs-title");
-      card.setAttribute("aria-describedby", "txs-desc");
       backdrop.appendChild(card);
       shadow.appendChild(backdrop);
 
@@ -376,21 +416,60 @@
       decide.appendChild(actions);
       card.appendChild(decide);
 
+      // The page can still open a dialog of its own on top, cover this one
+      // with something that lets clicks through, or remove it. The browser
+      // says whether the card is really in plain view; if not, it is raised
+      // again, and if the page keeps at it, the request is rejected.
+      let seenSince = 0; // 0: not in plain view
+      let raises = 0;
+      const eye = new IntersectionObserver(
+        (entries) => {
+          if (!entries[entries.length - 1].isVisible) seenSince = 0;
+          else if (!seenSince) seenSince = performance.now();
+        },
+        { trackVisibility: true, delay: 100 },
+      );
+      eye.observe(card);
+
+      function onTop() {
+        const r = reject.getBoundingClientRect();
+        const [x, y] = [r.left + r.width / 2, r.top + r.height / 2];
+        if (x < 0 || y < 0 || x > innerWidth || y > innerHeight) return true; // a tiny window: cannot tell
+        return card.contains(shadow.elementFromPoint(x, y));
+      }
+      let covered = 0;
+      const guard = setInterval(() => {
+        if (host.parentNode !== document.documentElement) return done("reject");
+        if (document.hidden) return undefined;
+        covered = seenSince ? 0 : covered + 1;
+        if (backdrop.open && onTop() && covered < 3) return undefined; // the observer needs a moment
+        covered = 0;
+        if (++raises > MAX_RAISES) {
+          done("reject");
+          return toast("TxShield rejected this request, because the page kept covering its warning.");
+        }
+        const focused = shadow.activeElement;
+        if (backdrop.open) backdrop.close();
+        backdrop.showModal();
+        return (focused || reject).focus();
+      }, 200);
+
       function done(decision) {
-        document.removeEventListener("keydown", onKey, true);
+        clearInterval(guard);
+        eye.disconnect();
+        onEscape = null;
+        if (backdrop.open) backdrop.close(); // gives the focus back to the page
         host.remove();
-        if (previousFocus && typeof previousFocus.focus === "function") previousFocus.focus();
         resolve(decision);
       }
-      function onKey(e) {
-        if (e.key === "Escape") {
-          e.stopPropagation();
-          done("reject");
-        }
-      }
-      document.addEventListener("keydown", onKey, true);
-      reject.addEventListener("click", () => done("reject"));
-      cont.addEventListener("click", () => done("continue"));
+      // Only real clicks and key presses count, not ones made by a script.
+      onEscape = () => done("reject");
+      backdrop.addEventListener("cancel", (e) => e.preventDefault());
+      reject.addEventListener("click", (e) => e.isTrusted && done("reject"));
+      cont.addEventListener("click", (e) => {
+        if (e.isTrusted && seenSince && performance.now() - seenSince >= SEEN_FOR) done("continue");
+      });
+      backdrop.showModal();
       reject.focus();
     });
   }

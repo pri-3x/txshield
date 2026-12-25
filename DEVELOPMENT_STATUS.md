@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-24. Engine phases 1-8 are complete, and so are product phases 1 (private, fast API for the browser extension) and 2 (signatures, batches, outside data sources). Nothing has been published. Older sections below describe the state at their own date; what is still open is under *Open items*, directly after this section.
+Last updated: 2026-12-25. Engine phases 1-8 are complete, and so are product phases 1 (private, fast API for the browser extension) and 2 (signatures, batches, outside data sources). Nothing has been published. Older sections below describe the state at their own date; what is still open is under *Open items*, directly after this section.
 
 ## Product Phase 2: signatures, batches, outside data (2026-12-22)
 
@@ -22,6 +22,8 @@ Last updated: 2026-12-24. Engine phases 1-8 are complete, and so are product pha
 | Extension redesign (2026-12-24): toolbar popup, settings page, warning, notices and icon in the dashboard's style. Fixed on the way: "Test connection" was refused by servers with install tokens; a website could replace the warning's font or make it invisible | `extension/src/{popup,options,theme,settings,content,lib}.*`, `extension/src/{icons,fonts}/` | 76 unit tests; 25 end-to-end checks; axe on every screen, and a page that tries both tricks, in Chrome for Testing |
 | Hosting (2026-12-24): one-run setup, fast simulator, Ethereum and Sepolia, wider limits, optional keyless access. Not deployed yet | `deploy/oracle/{setup,test}.sh`, `docker-compose.yml`, CI job "Hosting stack (ARM)" | `setup.sh` in a Debian container with stand-ins for sudo, Docker and the network; the API, dashboard and database containers on ARM with the real extension. Not run: the image builds on ARM, Caddy with a real certificate, a real Oracle server |
 | Railway free plan (2026-12-24): tables created at startup, client address header, metrics off switch, settings script, guide. Not deployed yet | `deploy/railway/`, `internal/storage/migrate.go`, `migrations/migrations.go` | Unit and Postgres integration tests; the generated settings in three containers with 512 MB each, with the database starting after the API. Not run: Railway itself, the changed image builds |
+| Test round (2026-12-25): permissions for the whole balance (`TXS-APPROVAL-008`), a built-in list of well-known applications, CoW Swap orders, `increaseApproval`, colons in EIP-712 type names (Hyperliquid) | `internal/security/{known,approvals,rules,signature}/`, `internal/analyzer/gather.go`, `internal/evm/tokenmeta.go` | unit; live on Ethereum: whole-balance permit and approval 11 and 7 -> 31 and 28; Hyperliquid 60 -> 15, Aave withdraw 36 -> 0, Aave repay -> 6, Relay 42 -> 6, a Uniswap v4 sale 36 -> 0 |
+| Extension (2026-12-25): the warning is a modal dialog in the top layer that a page cannot cover, restyle, rewrite or click; one question at a time; the notice says what leaves the wallet; the popup finds pages that are not protected yet | `extension/src/{content,lib,popup}.js` | unit; end-to-end checks with hostile pages in a real browser |
 | Privacy fix: the sender could be stored as the target of a transaction to oneself | `internal/storage/analyses.go` | integration |
 
 Test results (local, 2026-12-23, Go 1.26.2, Node 22, Anvil 1.8.5, Postgres 15, Redis):

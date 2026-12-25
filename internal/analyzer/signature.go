@@ -60,7 +60,7 @@ func (a *Analyzer) AnalyzeSignature(ctx context.Context, req SignatureRequest) (
 		}
 		g := a.gather(ctx, m.ChainID, addrs, block, sourceCandidates(tx, m.Decoded, m.Approvals), m.Approvals)
 		source = g.source
-		ac.Contracts, ac.Reputation, ac.TokenSupply = g.contracts, g.reputation, g.supply
+		ac.Contracts, ac.Reputation, ac.TokenSupply, ac.TokenBalance = g.contracts, g.reputation, g.grants.supply, g.grants.balance
 		ac.ContractsKnown = a.d.Inspector != nil && g.inspectFailures == 0
 		warnings = append(warnings, g.warnings()...)
 		if a.d.Inspector == nil {
@@ -112,6 +112,7 @@ func (a *Analyzer) AnalyzeSignature(ctx context.Context, req SignatureRequest) (
 		report.Signature.ChainName = ch.DisplayName
 	}
 	a.describeAssets(ctx, m.ChainID, ac.BlockNumber, report.Outgoing, report.Incoming)
+	a.describeGrants(ctx, m.ChainID, ac.BlockNumber, report.Approvals, ac.TokenBalance)
 	report.Verdict = signatureVerdict(m, risk, findings)
 	return report, nil
 }

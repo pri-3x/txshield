@@ -358,3 +358,69 @@ func TestFlaggedAndUnknownSpender(t *testing.T) {
 	unknown := func(ac *interfaces.AnalysisContext) { ac.ReputationSources = []string{"list:team"} }
 	only(t, run(t, analysis(t, token, data, unknown)), "TXS-APPROVAL-006")
 }
+
+func holding(amount int64) func(*interfaces.AnalysisContext) {
+	return func(ac *interfaces.AnalysisContext) {
+		ac.TokenBalance = map[interfaces.Holding]*big.Int{{Owner: user, Token: token}: big.NewInt(amount)}
+	}
+}
+
+func TestWholeBalancePermission(t *testing.T) {
+	erc20 := withStandard(token, "erc20")
+	approve := func(to common.Address, amount int64) []byte {
+		return cd(t, "approve(address,uint256)", to, big.NewInt(amount))
+	}
+	for name, c := range map[string]struct {
+		amount, balance int64
+		want            bool
+	}{
+		"exactly everything":    {1000, 1000, true},
+		"more than everything":  {5000, 1000, true},
+		"a little less":         {900, 1000, true},
+		"most, but not all":     {899, 1000, false},
+		"an empty wallet":       {1000, 0, false},
+		"a small part of a lot": {1000, 1_000_000, false},
+		"nothing, a revocation": {0, 1000, false},
+	} {
+		got := run(t, analysis(t, token, approve(spender, c.amount), erc20, holding(c.balance)))
+		if fired := len(got["TXS-APPROVAL-008"]) > 0; fired != c.want {
+			t.Errorf("%s: fired = %v", name, fired)
+		}
+	}
+	// The balance could not be read, or the number may be an NFT's ID.
+	only(t, run(t, analysis(t, token, approve(spender, 1000), erc20)))
+	only(t, run(t, analysis(t, token, approve(spender, 1000), holding(1000))))
+	// Well-known applications ask for it when you sell everything.
+	only(t, run(t, analysis(t, token, approve(router, 1000), erc20, holding(1000))))
+}
+
+func TestWellKnownSpenders(t *testing.T) {
+	severity := func(to common.Address, m ...func(*interfaces.AnalysisContext)) models.Severity {
+		t.Helper()
+		got := run(t, analysis(t, token, cd(t, "approve(address,uint256)", to, core.MaxUint256), append(m, withStandard(token, "erc20"))...))
+		if len(got["TXS-APPROVAL-001"]) != 1 {
+			t.Fatalf("got %v", keys(got))
+		}
+		return got["TXS-APPROVAL-001"][0].Severity
+	}
+	listed := func(ac *interfaces.AnalysisContext) {
+		ac.Reputation[permit2] = []models.ReputationRecord{{Address: permit2.Hex(), Status: models.ReputationBlocked, Source: "test"}}
+	}
+	elsewhere := func(ac *interfaces.AnalysisContext) { ac.Tx.ChainID = 56 }
+	oneInch := common.HexToAddress("0x111111125421cA6dc452d289314280a0f8842A65")
+	if s := severity(permit2); s != models.SeverityLow {
+		t.Errorf("Permit2: %s", s)
+	}
+	if s := severity(spender); s != models.SeverityMedium {
+		t.Errorf("a stranger: %s", s)
+	}
+	if s := severity(permit2, listed); s != models.SeverityMedium {
+		t.Errorf("a blocklist entry must win: %s", s)
+	}
+	if s := severity(permit2, elsewhere); s != models.SeverityMedium {
+		t.Errorf("another network: %s", s)
+	}
+	if s := severity(oneInch); s != models.SeverityMedium {
+		t.Errorf("1inch also takes tokens by signed order: %s", s)
+	}
+}

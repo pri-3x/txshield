@@ -112,6 +112,9 @@ type SourceVerifier interface {
 	Lookup(ctx context.Context, chainID uint64, addr common.Address) (*models.SourceStatus, error)
 }
 
+// Holding names one owner's balance of one token.
+type Holding struct{ Owner, Token common.Address }
+
 // AnalysisContext is the immutable input every rule receives. Rules must
 // treat all fields as read-only; maps may be shared across rules.
 type AnalysisContext struct {
@@ -136,6 +139,9 @@ type AnalysisContext struct {
 	// TokenSupply holds the total supply of tokens that Approvals grant a
 	// limited amount of, where it could be read.
 	TokenSupply map[common.Address]*big.Int
+	// TokenBalance holds what the owners of the tokens in Approvals have of
+	// them, where it could be read.
+	TokenBalance map[Holding]*big.Int
 	// Signature is set only when a signing request is analyzed. Tx then
 	// carries just the chain, the signer, and the verifying contract, and
 	// Decoded carries the message fields as parameters.

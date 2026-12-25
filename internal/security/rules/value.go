@@ -10,6 +10,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/pri-3x/txshield/internal/security/core"
+	"github.com/pri-3x/txshield/internal/security/known"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
 )
@@ -70,6 +71,7 @@ func (unexpectedOutflowRule) Metadata() models.RuleMetadata {
 		DefaultConfidence: models.ConfidenceMedium,
 		Mitigation:        "Do not sign unless you expect this token to leave your wallet. Revoke existing approvals for it if this came from an untrusted site.",
 		FalsePositiveNotes: "Protocols that derive tokens on-chain (e.g. vault share redemptions, fee-on-transfer side effects) can move tokens not named in calldata. " +
+			"Receipt and debt tokens that a well-known lending application destroys are not counted. " +
 			"For undecoded calls, any address-shaped argument counts as referenced, so a drainer that receives token addresses as arguments is caught by TXS-VALUE-002/003 instead. Requires simulation.",
 	}
 }
@@ -79,9 +81,15 @@ func (r unexpectedOutflowRule) Evaluate(_ context.Context, ac *interfaces.Analys
 		return nil, nil
 	}
 	referenced := core.CollectAddresses(ac.Tx, ac.Decoded, ac.Approvals, nil)
+	_, deposit := known.Deposit(ac)
 	var out []models.Finding
 	seen := map[string]bool{}
 	for _, t := range outflows(ac) {
+		// A lending app destroys its own receipt or debt token when its owner
+		// withdraws or repays: nobody gets it.
+		if deposit && common.HexToAddress(t.To) == (common.Address{}) {
+			continue
+		}
 		if t.Asset.Kind == models.AssetNative || referenced[common.HexToAddress(t.Asset.Address)] != nil {
 			continue
 		}
@@ -156,12 +164,13 @@ type netLossRule struct{}
 func (netLossRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
 		ID: "TXS-VALUE-003", Name: "Assets leave the wallet and nothing comes back",
-		Description:        "In simulation, the sender loses assets and receives nothing in return, while the call is not a plain transfer. Fake claim, mint, and airdrop pages produce this shape.",
-		Category:           models.CategoryValueTransfer,
-		DefaultSeverity:    models.SeverityHigh,
-		DefaultConfidence:  models.ConfidenceMedium,
-		Mitigation:         "Make sure you intend to give these assets away. Legitimate swaps, mints, and claims return something.",
-		FalsePositiveNotes: "Donations, fee payments, repaying loans, bridging (the return arrives on another chain), and deposits into protocols that track balances internally also match.",
+		Description:       "In simulation, the sender loses assets and receives nothing in return, while the call is not a plain transfer. Fake claim, mint, and airdrop pages produce this shape.",
+		Category:          models.CategoryValueTransfer,
+		DefaultSeverity:   models.SeverityHigh,
+		DefaultConfidence: models.ConfidenceMedium,
+		Mitigation:        "Make sure you intend to give these assets away. Legitimate swaps, mints, and claims return something.",
+		FalsePositiveNotes: "Donations, fee payments, repaying loans, bridging (the return arrives on another chain), and deposits into protocols that track balances internally also match. " +
+			"Severity is low for the well-known lending applications and bridges on TxShield's built-in list, when it pays in for the sender with a function known to do that.",
 	}
 }
 
@@ -230,6 +239,18 @@ func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext)
 		f.Evidence = append(f.Evidence, transferEvidence(t))
 	}
 	f.Description = "The sender gives away " + strings.Join(parts, ", ") + " and receives no assets in the simulation."
+	if app, ok := known.Deposit(ac); ok {
+		f.Severity = models.SeverityLow
+		if app.Bridge {
+			f.Title = "Assets go to a bridge"
+			f.Description += fmt.Sprintf(" They go to %s, a well-known bridge: they should arrive on another network, which TxShield cannot check.", app.Name)
+			f.Mitigation = "Check on the bridge's own site which network and which address the assets arrive at."
+		} else {
+			f.Title = "Assets go to a well-known application"
+			f.Description += fmt.Sprintf(" They go to %s, a well-known application, on behalf of the sender.", app.Name)
+			f.Mitigation = "Check that you meant to pay this in."
+		}
+	}
 	return []models.Finding{f}, nil
 }
 
@@ -262,6 +283,9 @@ func (r valueToNonPayableRule) Evaluate(_ context.Context, ac *interfaces.Analys
 			continue
 		}
 		c := tc.Call
+		if _, ok := known.Deposit(ac); ok && c.Kind == models.CallUnknown {
+			continue // the function is known to take payments
+		}
 		f := core.NewFinding(r.Metadata(), tc.To.Hex())
 		switch {
 		case c.Kind == models.CallUnknown:

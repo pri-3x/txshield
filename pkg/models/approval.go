@@ -57,6 +57,15 @@ type ApprovalGrant struct {
 	Expiration    *uint64  `json:"expiration,omitempty"` // unix seconds (permits, Permit2)
 	Signed        bool     `json:"signed"`               // authorized by an off-chain signature
 	Via           string   `json:"via"`                  // location in the decoded call tree
+
+	// For display. SpenderName is set for contracts on TxShield's built-in
+	// list of well-known applications. Symbol and Decimals come from the token
+	// contract itself, unverified. Balance is what the owner holds of the token
+	// at the block of the analysis.
+	SpenderName string   `json:"spenderName,omitempty"`
+	Symbol      string   `json:"symbol,omitempty"`
+	Decimals    *uint8   `json:"decimals,omitempty"`
+	Balance     Quantity `json:"balance,omitempty"`
 }
 
 // ApprovalState is a permission's current on-chain value, read at a block.

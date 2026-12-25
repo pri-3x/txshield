@@ -62,6 +62,19 @@ func TotalSupply(ctx context.Context, r interfaces.ChainReader, token common.Add
 	return new(big.Int).SetBytes(out), nil
 }
 
+// TokenBalance reads how many base units of an ERC-20 token owner holds at
+// blk. It returns nil when the contract does not say; only infrastructure
+// failures are errors. Like the supply, it is self-reported and may only be
+// used to judge a permission over that same token.
+func TokenBalance(ctx context.Context, r interfaces.ChainReader, token, owner common.Address, blk *big.Int) (*big.Int, error) {
+	data := append(append([]byte{}, selBalanceOf...), common.LeftPadBytes(owner[:], 32)...)
+	out, ok, err := staticCall(ctx, r, token, data, blk)
+	if err != nil || !ok || len(out) != 32 {
+		return nil, err
+	}
+	return new(big.Int).SetBytes(out), nil
+}
+
 // parseSymbol decodes an ABI `string` return value, or the `bytes32` that
 // some older tokens return, and keeps only printable characters.
 func parseSymbol(out []byte) string {
