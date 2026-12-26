@@ -190,6 +190,19 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 		g = a.gather(ctx, tx.ChainID, pre, req.BlockNumber, wanted{source: sourceCandidates(tx, decoded, prelim), grants: prelim})
 	}()
 
+	var paid map[common.Address]bool
+	var paidWarning string
+	paidDone := make(chan struct{})
+	go func() {
+		defer close(paidDone)
+		defer func() {
+			if recover() != nil {
+				paid, paidWarning = nil, noHistory
+			}
+		}()
+		paid, paidWarning = a.paidBefore(ctx, tx, decoded, req.BlockNumber)
+	}()
+
 	<-simDone
 	warnings = append(warnings, simWarnings...)
 	roles := core.CollectAddresses(tx, decoded, prelim, sim)
@@ -198,8 +211,8 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 	}
 	all := a.limitAddresses(roles)
 
-	// Token display metadata only reads the simulation result; it is applied
-	// after the rules have run.
+	// Token display metadata only reads the simulation result. The rules see
+	// the names; the report shows them once the rules have run.
 	var meta map[common.Address]tokenMeta
 	metaDone := make(chan struct{})
 	go func() {
@@ -240,10 +253,16 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 		tm.Context += time.Since(t)
 	}
 	<-pricesDone
+	<-metaDone
+	<-paidDone
+	if paidWarning != "" {
+		warnings = append(warnings, paidWarning)
+	}
 
 	ac := &interfaces.AnalysisContext{
 		Tx: tx, Decoded: decoded, Simulation: sim, BlockNumber: req.BlockNumber, Now: a.d.Now(),
 		Contracts: g.contracts, Reputation: g.reputation, TokenSupply: g.grants.supply, TokenBalance: g.grants.balance, Prices: prices, Deferred: req.deferred,
+		Paid: paid, TokenSymbol: symbols(meta),
 	}
 	if a.d.Reputation != nil {
 		ac.ReputationSources = a.d.Reputation.Sources()
@@ -251,7 +270,6 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 	warnings = append(warnings, g.warnings()...)
 	ac.ContractsKnown = a.d.Inspector != nil && g.inspectFailures == 0
 	if err := ctx.Err(); err != nil {
-		<-metaDone
 		return nil, txerrors.Wrap(err, txerrors.KindTimeout, "analysis_timeout", "analysis exceeded its deadline")
 	}
 
@@ -270,7 +288,6 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 		findings = append(findings, r.Findings...)
 	}
 	if err := ctx.Err(); err != nil {
-		<-metaDone
 		return nil, txerrors.Wrap(err, txerrors.KindTimeout, "analysis_timeout", "analysis exceeded its deadline")
 	}
 
@@ -286,8 +303,11 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 		warnings = append(warnings, "contract facts (code presence, proxies, token standards) were not checked: no chain access configured")
 	}
 	tm.Rules = time.Since(stage)
-	<-metaDone
 
+	enabled := a.enabledChecks(ruleMeta, sim, g.source)
+	if paid != nil {
+		enabled = append(enabled, "payment-history")
+	}
 	report := &models.RiskReport{
 		ID:              newID(),
 		RequestID:       req.RequestID,
@@ -300,7 +320,7 @@ func (a *Analyzer) Analyze(ctx context.Context, req Request) (*models.RiskReport
 		Approvals:       ac.Approvals,
 		Simulation:      sim,
 		Recommendations: recommend(findings, sim, ac),
-		EnabledChecks:   a.enabledChecks(ruleMeta, sim, g.source),
+		EnabledChecks:   enabled,
 		Warnings:        warnings,
 		Disclaimer:      models.Disclaimer,
 	}

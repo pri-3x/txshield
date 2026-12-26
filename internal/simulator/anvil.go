@@ -240,10 +240,12 @@ func (a *Anvil) run(ctx context.Context, w *anvilWorker, req interfaces.Simulati
 		return nil, err
 	}
 
-	if tx.IsBatch() {
-		if err := local.Call(ctx, nil, "anvil_setCode", tx.From, hexutil.Bytes(batchCode)); err != nil {
+	if code, ok := senderCode(tx); ok {
+		if err := local.Call(ctx, nil, "anvil_setCode", tx.From, hexutil.Bytes(code)); err != nil {
 			return nil, err
 		}
+	}
+	if tx.IsBatch() {
 		res.Notes = append(res.Notes, batchNote)
 	}
 

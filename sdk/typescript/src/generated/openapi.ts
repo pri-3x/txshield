@@ -347,6 +347,7 @@ export interface components {
         AnalyzeRequest: {
             /** @description arbitrary JSON */
             abi?: unknown;
+            authorizationList?: components["schemas"]["AuthorizationRequest"][];
             block?: string;
             calls?: components["schemas"]["CallRequest"][];
             chainId: number;
@@ -460,6 +461,11 @@ export interface components {
             from: string;
             logIndex?: number;
             to: string;
+        };
+        AuthorizationRequest: {
+            address: string;
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            chainId?: string;
         };
         BalanceChange: {
             /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
@@ -748,6 +754,7 @@ export interface components {
             to?: string;
         };
         SimulateRequest: {
+            authorizationList?: components["schemas"]["AuthorizationRequest"][];
             block?: string;
             calls?: components["schemas"]["CallRequest"][];
             chainId: number;
@@ -782,11 +789,21 @@ export interface components {
             incompleteReasons?: string[];
             logs?: components["schemas"]["Log"][];
             notes?: string[];
+            resales?: components["schemas"]["TokenResale"][];
             returnData?: string;
             revertReason?: string;
             /** @enum {string} */
             status: "success" | "reverted" | "not_run" | "error";
             trace?: components["schemas"]["CallFrame"];
+        };
+        TokenResale: {
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            amount: string;
+            /** @description integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings) */
+            arrived: string;
+            refused: boolean;
+            to: string;
+            token: string;
         };
         TransactionLookup: {
             blockNumber?: number;
@@ -796,6 +813,7 @@ export interface components {
             transaction: components["schemas"]["TransactionRequest"];
         };
         TransactionRequest: {
+            authorizationList?: components["schemas"]["AuthorizationRequest"][];
             block?: string;
             calls?: components["schemas"]["CallRequest"][];
             chainId: number;

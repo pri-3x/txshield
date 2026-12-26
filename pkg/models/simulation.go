@@ -55,7 +55,19 @@ type SimulationResult struct {
 	BalanceChanges  []BalanceChange  `json:"balanceChanges,omitempty"`
 	AssetTransfers  []AssetTransfer  `json:"assetTransfers,omitempty"`
 	ApprovalChanges []ApprovalChange `json:"approvalChanges,omitempty"`
-	DurationMs      int64            `json:"durationMs"`
+	// Resales say whether the tokens that were bought can be sold again.
+	Resales    []TokenResale `json:"resales,omitempty"`
+	DurationMs int64         `json:"durationMs"`
+}
+
+// TokenResale is a simulated attempt to send a token that was just bought back
+// to the market it came from, shortly after the transaction.
+type TokenResale struct {
+	Token   string   `json:"token"`
+	To      string   `json:"to"`
+	Amount  Quantity `json:"amount"`
+	Arrived Quantity `json:"arrived"` // less than amount when the token keeps a part
+	Refused bool     `json:"refused"` // the token's contract stopped the transfer
 }
 
 // Log is an EVM event log emitted during simulation.

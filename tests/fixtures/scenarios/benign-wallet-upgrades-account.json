@@ -1,0 +1,40 @@
+{
+  "name": "benign-wallet-upgrades-account",
+  "description": "The same authorization for MetaMask's own account contract.",
+  "kind": "benign",
+  "falsePositiveCase": true,
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x1111111111111111111111111111111111111111",
+    "value": "0",
+    "authorizationList": [
+      {
+        "chainId": "1",
+        "address": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B"
+      }
+    ]
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x1111111111111111111111111111111111111111",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "expect": {
+    "minScore": 0,
+    "maxScore": 19
+  }
+}

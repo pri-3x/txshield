@@ -13,6 +13,8 @@ describe("parseHandoff", () => {
   });
 
   it("reads a batch", () => {
+    expect(parseHandoff(hashOf("transaction", { chainId: 1, from: "0xa", to: "0xb", authorizationList: [{ address: "0xc", chainId: "0x0" }, { address: 7 }] }))).toMatchObject({ authorizationList: [{ address: "0xc", chainId: "0" }, { address: "" }] });
+    expect(parseHandoff(hashOf("transaction", { chainId: 1, from: "0xa", to: "0xb" }))).not.toHaveProperty("authorizationList");
     expect(parseHandoff(hashOf("transaction", { chainId: 1, from: "0xa", calls: [{ to: "0xb", value: "0x1" }, { to: "0xc", data: "0x12" }] }))).toMatchObject({ calls: [{ to: "0xb", value: "1" }, { to: "0xc", data: "0x12" }] });
   });
 

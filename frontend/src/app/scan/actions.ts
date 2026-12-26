@@ -1,6 +1,6 @@
 "use server";
 
-import { isTxShieldError, type AnalysisResult, type AnalyzeInput, type CallInput, type DecodedCall, type FieldError, type SignatureInput, type SignatureResult, type TransactionLookup } from "@txshield/sdk";
+import { isTxShieldError, type AnalysisResult, type AnalyzeInput, type AuthorizationInput, type CallInput, type DecodedCall, type FieldError, type SignatureInput, type SignatureResult, type TransactionLookup } from "@txshield/sdk";
 import { txshield } from "@/lib/txshield";
 
 export interface ActionError {
@@ -41,9 +41,18 @@ export async function analyzeAction(fd: FormData): Promise<Result<AnalysisResult
       return { ok: false, error: { message: "request validation failed", code: "client_validation", fields: [{ field: "calls", message: "are not valid JSON" }] } };
     }
   }
+  let authorizationList: AuthorizationInput[] | undefined;
+  if (str(fd, "authorizationList")) {
+    try {
+      authorizationList = JSON.parse(str(fd, "authorizationList"));
+    } catch {
+      return { ok: false, error: { message: "request validation failed", code: "client_validation", fields: [{ field: "authorizationList", message: "is not valid JSON" }] } };
+    }
+  }
   const input: AnalyzeInput = {
     chainId: chainOf(fd),
     from: str(fd, "from"),
+    ...(authorizationList && { authorizationList }),
     ...(calls ? { calls } : { to: str(fd, "to") || undefined, value: str(fd, "value") || undefined, data: str(fd, "data") || undefined }),
     gas: str(fd, "gas") || undefined,
     block: str(fd, "block") || undefined,

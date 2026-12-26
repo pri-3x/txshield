@@ -30,6 +30,12 @@ const (
 	StdAccountControl = "account-control"
 	StdUniV3Position  = "uniswap-v3-position"
 	StdCryptoPunks    = "cryptopunks"
+	// StdSmartAccount marks functions that change who controls a smart
+	// account.
+	StdSmartAccount = "smart-account"
+	// StdOnchainOrder marks functions that approve an order or a transaction
+	// ahead of time, without showing it.
+	StdOnchainOrder = "on-chain-order"
 )
 
 // Flash-loan related standards.
@@ -52,6 +58,10 @@ var builtinSpecs = []spec{
 	{standard: StdERC20, sig: "increaseAllowance(address spender, uint256 addedValue)"},
 	{standard: StdERC20, sig: "increaseApproval(address spender, uint256 addedValue)"}, // its older name, still used by LINK
 	{standard: StdERC20, sig: "decreaseAllowance(address spender, uint256 subtractedValue)"},
+	{standard: StdERC20, sig: "approveAndCall(address spender, uint256 amount, bytes data)"}, // ERC-1363 and older tokens
+	{standard: StdERC20, sig: "approveAndCall(address spender, uint256 amount)"},
+	{standard: StdERC20, sig: "transferAndCall(address to, uint256 amount, bytes data)"}, // ERC-677 (LINK) and ERC-1363
+	{standard: StdERC20, sig: "transferAndCall(address to, uint256 amount)"},
 	{standard: StdERC20, sig: "approve(address spender)"}, // without an amount: unlimited (MKR and other DSTokens)
 	{standard: StdERC721, sig: "safeTransferFrom(address from, address to, uint256 tokenId)"},
 	{standard: StdERC721, sig: "safeTransferFrom(address from, address to, uint256 tokenId, bytes data)"},
@@ -73,10 +83,26 @@ var builtinSpecs = []spec{
 	{standard: StdPermit2, sig: "invalidateNonces(address token, address spender, uint48 newNonce)"},
 
 	// --- Acting for someone inside an application ---
-	{standard: StdAccountControl, sig: "setOperator(address operator, bool approved)"},            // ERC-6909, Uniswap V4
-	{standard: StdAccountControl, sig: "allow(address manager, bool isAllowed)"},                  // Compound V3
-	{standard: StdAccountControl, sig: "setAuthorization(address authorized, bool isAuthorized)"}, // Morpho
-	{standard: StdAccountControl, sig: "approveDelegation(address delegatee, uint256 amount)"},    // Aave debt tokens
+	{standard: StdAccountControl, sig: "setOperator(address operator, bool approved)"},                                   // ERC-6909, Uniswap V4
+	{standard: StdAccountControl, sig: "allow(address manager, bool isAllowed)"},                                         // Compound V3
+	{standard: StdAccountControl, sig: "setAuthorization(address authorized, bool isAuthorized)"},                        // Morpho
+	{standard: StdAccountControl, sig: "approveDelegation(address delegatee, uint256 amount)"},                           // Aave debt tokens
+	{standard: StdAccountControl, sig: "setRelayerApproval(address sender, address relayer, bool approved)"},             // Balancer V2
+	{standard: StdAccountControl, sig: "setAccountOperator(address account, address operator, bool authorized)"},         // Euler V2
+	{standard: StdAccountControl, sig: "setOperator(bytes19 addressPrefix, address operator, uint256 operatorBitField)"}, // Euler V2
+	{standard: StdAccountControl, sig: "setUserPositionManager(address positionManager, bool approve)"},                  // Aave V4
+	{standard: StdAccountControl, sig: "approve(address spender, bool allow)"},                                           // Curve lending
+	{standard: StdAccountControl, sig: "hope(address usr)"},                                                              // Sky (Maker) Vat
+	{standard: StdAccountControl, sig: "cdpAllow(uint256 cdp, address usr, uint256 ok)"},                                 // Sky vaults
+	{standard: StdAccountControl, sig: "urnAllow(address usr, uint256 ok)"},                                              // Sky vaults
+	{standard: StdAccountControl, sig: "give(uint256 cdp, address dst)"},                                                 // Sky vaults
+	{standard: StdAccountControl, sig: "authorizeOperator(address operator)"},                                            // ERC-777
+	{standard: StdOnchainOrder, sig: "setPreSignature(bytes orderUid, bool signed)"},                                     // CoW Swap
+	{standard: StdOnchainOrder, sig: "approveHash(bytes32 hashToApprove)"},                                               // Safe
+	{standard: StdOnchainOrder, sig: "validate(((address offerer, address zone, (uint8 itemType, address token, uint256 identifierOrCriteria, uint256 startAmount, uint256 endAmount)[] offer, (uint8 itemType, address token, uint256 identifierOrCriteria, uint256 startAmount, uint256 endAmount, address recipient)[] consideration, uint8 orderType, uint256 startTime, uint256 endTime, bytes32 zoneHash, uint256 salt, bytes32 conduitKey, uint256 totalOriginalConsiderationItems) parameters, bytes signature)[] orders)"}, // Seaport
+	{standard: StdSmartAccount, sig: "addOwnerAddress(address owner)"},                                      // Coinbase Smart Wallet
+	{standard: StdSmartAccount, sig: "addOwnerPublicKey(bytes32 x, bytes32 y)"},                             // Coinbase Smart Wallet
+	{standard: StdSmartAccount, sig: "installModule(uint256 moduleTypeId, address module, bytes initData)"}, // ERC-7579
 	{standard: StdCryptoPunks, sig: "offerPunkForSale(uint256 punkIndex, uint256 minSalePriceInWei)"},
 	{standard: StdCryptoPunks, sig: "offerPunkForSaleToAddress(uint256 punkIndex, uint256 minSalePriceInWei, address toAddress)"},
 

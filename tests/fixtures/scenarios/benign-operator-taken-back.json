@@ -1,0 +1,38 @@
+{
+  "name": "benign-operator-taken-back",
+  "description": "The same call with false: it ends the permission.",
+  "kind": "benign",
+  "falsePositiveCase": true,
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x5555555555555555555555555555555555555555",
+    "value": "0",
+    "data": "0x9f5c462a000000000000000000000000111111111111111111111111111111111111111100000000000000000000000099999999999999999999999999999999999999990000000000000000000000000000000000000000000000000000000000000000"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x5555555555555555555555555555555555555555",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x9999999999999999999999999999999999999999",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "expect": {
+    "absentRules": [
+      "TXS-APPROVAL-009"
+    ],
+    "minScore": 0,
+    "maxScore": 19
+  }
+}

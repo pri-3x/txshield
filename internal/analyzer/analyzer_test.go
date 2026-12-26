@@ -11,6 +11,7 @@ import (
 	"github.com/ethereum/go-ethereum/common"
 
 	"github.com/pri-3x/txshield/internal/security/reputation"
+	"github.com/pri-3x/txshield/internal/security/signature"
 	"github.com/pri-3x/txshield/pkg/interfaces"
 	"github.com/pri-3x/txshield/pkg/models"
 	"github.com/pri-3x/txshield/pkg/txerrors"
@@ -48,11 +49,40 @@ func (f fakeSimulator) Simulate(context.Context, interfaces.SimulationRequest) (
 	return f.res, f.err
 }
 
-func buildFor(t *testing.T, s fixtures.Scenario) (*Analyzer, *models.Transaction, interfaces.DecodeOptions, bool) {
+// scenarioChain knows a scenario's payment history and token names.
+type scenarioChain struct {
+	supplyChain
+	s fixtures.Scenario
+}
+
+func (c *scenarioChain) Reader(uint64) (interfaces.ChainReader, error) { return c, nil }
+func (c *scenarioChain) ResolveBlock(context.Context, models.BlockRef) (models.BlockInfo, error) {
+	return models.BlockInfo{Number: 19000000}, nil
+}
+func (c *scenarioChain) PaidBefore(context.Context, common.Address, []common.Address, uint64) (map[common.Address]bool, error) {
+	out := map[common.Address]bool{}
+	for _, p := range c.s.Paid {
+		out[common.HexToAddress(p)] = true
+	}
+	return out, nil
+}
+func (c *scenarioChain) CallContract(_ context.Context, tx *models.Transaction, _ *big.Int) ([]byte, error) {
+	for a, symbol := range c.s.Symbols {
+		if tx.To != nil && *tx.To == common.HexToAddress(a) && common.Bytes2Hex(tx.Data) == "95d89b41" {
+			return common.RightPadBytes([]byte(symbol), 32), nil
+		}
+	}
+	return nil, nil
+}
+
+func buildFor(t testing.TB, s fixtures.Scenario) (*Analyzer, *models.Transaction, interfaces.DecodeOptions, bool) {
 	t.Helper()
-	tx, err := models.ParseTransaction(s.Tx, models.ParseLimits{MaxCalldataBytes: 1 << 20})
-	if err != nil {
-		t.Fatalf("fixture tx invalid: %v", err)
+	var tx *models.Transaction
+	if s.Sign == nil {
+		var err error
+		if tx, err = models.ParseTransaction(s.Tx, models.ParseLimits{MaxCalldataBytes: 1 << 20}); err != nil {
+			t.Fatalf("fixture tx invalid: %v", err)
+		}
 	}
 	opts := BuildOptions{EngineVersion: "test"}
 	if len(s.Contracts) > 0 {
@@ -61,6 +91,9 @@ func buildFor(t *testing.T, s fixtures.Scenario) (*Analyzer, *models.Transaction
 			m[common.HexToAddress(c.Address)] = c
 		}
 		opts.Inspector = fakeInspector{m: m}
+	}
+	if len(s.Paid) > 0 || len(s.Symbols) > 0 {
+		opts.Chains = &scenarioChain{s: s}
 	}
 	if s.Simulation != nil {
 		opts.Simulator = fakeSimulator{res: s.Simulation}
@@ -90,37 +123,65 @@ func TestScenarios(t *testing.T) {
 	for _, s := range scenarios {
 		t.Run(s.Name, func(t *testing.T) {
 			a, tx, dopts, simulate := buildFor(t, s)
+			if s.Sign != nil {
+				r := analyzeSign(t, a, *s.Sign)
+				expect(t, s, r.Findings, r.Risk, r.Verdict)
+				return
+			}
 			r, err := a.Analyze(context.Background(), Request{Tx: tx, Decode: dopts, Simulate: simulate, RequestID: "req-1", BlockNumber: 19000000})
 			if err != nil {
 				t.Fatal(err)
 			}
-			fired := map[string]bool{}
-			for _, f := range r.Findings {
-				fired[f.RuleID] = true
-			}
-			for _, id := range s.Expect.Rules {
-				if !fired[id] {
-					t.Errorf("expected %s to fire; fired: %v", id, keys(fired))
-				}
-			}
-			for _, id := range s.Expect.AbsentRules {
-				if fired[id] {
-					t.Errorf("%s must not fire (false-positive guard)", id)
-				}
-			}
-			if r.Risk.Score < s.Expect.MinScore || r.Risk.Score > s.Expect.MaxScore {
-				t.Errorf("score %d outside [%d,%d]; contributions: %+v", r.Risk.Score, s.Expect.MinScore, s.Expect.MaxScore, r.Risk.Contributions)
-			}
-			if s.Expect.Category != "" && r.Risk.Category != s.Expect.Category {
-				t.Errorf("category %s, want %s", r.Risk.Category, s.Expect.Category)
-			}
-			if s.Expect.Verdict != "" && r.Verdict != s.Expect.Verdict {
-				t.Errorf("verdict %q, want %q", r.Verdict, s.Expect.Verdict)
-			}
+			expect(t, s, r.Findings, r.Risk, r.Verdict)
 			assertReportInvariants(t, r)
-			t.Logf("score=%d category=%s confidence=%s rules=%v", r.Risk.Score, r.Risk.Category, r.Risk.Confidence, keys(fired))
 		})
 	}
+}
+
+func analyzeSign(t *testing.T, a *Analyzer, req models.SignatureRequest) *models.SignatureReport {
+	t.Helper()
+	in, err := models.ParseSignatureRequest(req, 1<<20)
+	if err != nil {
+		t.Fatalf("fixture message invalid: %v", err)
+	}
+	m, err := signature.Interpret(in)
+	if err != nil {
+		t.Fatal(err)
+	}
+	r, err := a.AnalyzeSignature(context.Background(), SignatureRequest{Message: m, RequestID: "req-1"})
+	if err != nil {
+		t.Fatal(err)
+	}
+	return r
+}
+
+// expect compares a report with what the scenario says about it.
+func expect(t *testing.T, s fixtures.Scenario, findings []models.Finding, risk models.RiskAssessment, verdict string) {
+	t.Helper()
+	fired := map[string]bool{}
+	for _, f := range findings {
+		fired[f.RuleID] = true
+	}
+	for _, id := range s.Expect.Rules {
+		if !fired[id] {
+			t.Errorf("expected %s to fire; fired: %v", id, keys(fired))
+		}
+	}
+	for _, id := range s.Expect.AbsentRules {
+		if fired[id] {
+			t.Errorf("%s must not fire (false-positive guard)", id)
+		}
+	}
+	if risk.Score < s.Expect.MinScore || risk.Score > s.Expect.MaxScore {
+		t.Errorf("score %d outside [%d,%d]; contributions: %+v", risk.Score, s.Expect.MinScore, s.Expect.MaxScore, risk.Contributions)
+	}
+	if s.Expect.Category != "" && risk.Category != s.Expect.Category {
+		t.Errorf("category %s, want %s", risk.Category, s.Expect.Category)
+	}
+	if s.Expect.Verdict != "" && verdict != s.Expect.Verdict {
+		t.Errorf("verdict %q, want %q", verdict, s.Expect.Verdict)
+	}
+	t.Logf("score=%d category=%s confidence=%s rules=%v", risk.Score, risk.Category, risk.Confidence, keys(fired))
 }
 
 // assertReportInvariants checks properties every report must have.

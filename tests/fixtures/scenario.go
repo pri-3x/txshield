@@ -22,17 +22,23 @@ import (
 
 // Scenario is one fixture.
 type Scenario struct {
-	Name              string                    `json:"name"`
-	Description       string                    `json:"description"`
-	Kind              string                    `json:"kind"` // "malicious" or "benign"
-	FalsePositiveCase bool                      `json:"falsePositiveCase,omitempty"`
-	Tx                models.TransactionRequest `json:"tx"`
-	ABI               json.RawMessage           `json:"abi,omitempty"`
+	Name              string `json:"name"`
+	Description       string `json:"description"`
+	Kind              string `json:"kind"` // "malicious" or "benign"
+	FalsePositiveCase bool   `json:"falsePositiveCase,omitempty"`
+	// Tx is the transaction to analyze, or Sign the message.
+	Tx   models.TransactionRequest `json:"tx,omitzero"`
+	Sign *models.SignatureRequest  `json:"sign,omitempty"`
+	ABI  json.RawMessage           `json:"abi,omitempty"`
 	// Contracts are on-chain facts served by a fake inspector. When empty,
 	// the scenario runs without chain access (ContractsKnown=false).
 	Contracts []models.ContractInfo `json:"contracts,omitempty"`
 	// Reputation records served by a list provider named "fixture".
 	Reputation []models.ReputationRecord `json:"reputation,omitempty"`
+	// Paid lists the addresses that the sender paid in the last days, and
+	// Symbols what tokens call themselves. Either one adds a fake chain.
+	Paid    []string          `json:"paid,omitempty"`
+	Symbols map[string]string `json:"symbols,omitempty"`
 	// Simulation is returned by a fake simulator. When nil, no simulation runs.
 	Simulation *models.SimulationResult `json:"simulation,omitempty"`
 	Expect     Expect                   `json:"expect"`

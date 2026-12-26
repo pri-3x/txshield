@@ -210,8 +210,18 @@ function WalletEffects({ title, fx, unknown }: { title: string; fx: Effects; unk
         <Effect title="Leaves" icon="out" empty={fx.known ? "Nothing" : unknown} moves={fx.out} word="to" flagged={fx.flagged} />
         <Effect title="Comes back" icon="in" empty={fx.known ? "Nothing" : unknown} moves={fx.in} word="from" flagged={fx.flagged} />
         <EffectPane title="Can be taken later" icon="later">
+          {fx.control.map((c, i) => (
+            <div key={i} className="mb-4">
+              <p className={`break-words font-serif leading-[1.1] text-ink ${c.by ? "text-[2rem]" : "text-[1.6rem]"}`}>{c.title}</p>
+              {c.by && (
+                <p className="mt-1.5 flex flex-wrap items-center gap-x-1.5 text-[15px] text-ink-2">
+                  by the contract <Hex value={c.by} />
+                </p>
+              )}
+            </div>
+          ))}
           {fx.permissions.length === 0 ? (
-            <p className="font-serif text-[2rem] leading-[1.1] text-ink">{fx.known ? "Nothing new" : unknown}</p>
+            fx.control.length === 0 && <p className="font-serif text-[2rem] leading-[1.1] text-ink">{fx.known ? "Nothing new" : unknown}</p>
           ) : (
             <ul className="space-y-4">
               {fx.permissions.slice(0, 4).map((p, i) => (

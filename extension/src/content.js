@@ -14,7 +14,7 @@
   globalThis.__txshieldContent = true;
 
   const inFrame = window.top !== window;
-  const NOUN = { transaction: "transaction", signature: "signature request", permission: "permission request" };
+  const NOUN = { transaction: "transaction", signature: "signature request", permission: "permission request", network: "network change" };
 
   function reply(id, type, extra) {
     // An opaque origin (sandboxed frame) can only be addressed as "*".
@@ -66,9 +66,10 @@
 
   async function handle(d) {
     const built = lib.toCheck(d, window.origin);
+    if (built.skip) return "continue";
     const noun = NOUN[built.kind] || "request";
     const fail = (message) => present({ type: "ask", vm: { error: message, noun, frame: inFrame ? window.origin : "" } });
-    if (!built.ok) return fail(built.kind === "permission" ? built.error : `TxShield could not read this ${noun}: ${built.error}.`);
+    if (!built.ok) return fail(built.kind === "permission" || built.kind === "network" ? built.error : `TxShield could not read this ${noun}: ${built.error}.`);
     present({ type: "checking", noun });
     let res;
     try {

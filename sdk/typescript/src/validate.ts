@@ -9,6 +9,7 @@ const BLOCK_HASH = /^0x[0-9a-fA-F]{64}$/;
 const MAX_UINT256 = (1n << 256n) - 1n;
 const MAX_CHAIN_ID = 2n ** 53n - 1n;
 const MAX_BATCH_CALLS = 100;
+const MAX_AUTHORIZATIONS = 16;
 const TYPED_DATA_METHODS = new Set(["eth_signTypedData_v4", "eth_signTypedData_v3", "eth_signTypedData"]);
 
 /** Wire format of a transaction (what the API expects). */
@@ -24,6 +25,7 @@ export interface WireTransaction {
   maxPriorityFeePerGas?: string;
   block?: string;
   calls?: { to: string; value?: string; data?: string }[];
+  authorizationList?: { chainId?: string; address: string }[];
 }
 
 /**
@@ -95,6 +97,23 @@ function batchCalls(tx: TransactionInput, errs: FieldError[]): WireTransaction["
   });
 }
 
+/** Validates EIP-7702 authorizations. */
+function authorizations(tx: TransactionInput, errs: FieldError[]): WireTransaction["authorizationList"] {
+  const list = tx.authorizationList;
+  if (list === undefined || (Array.isArray(list) && list.length === 0)) return undefined;
+  if (!Array.isArray(list) || list.length > MAX_AUTHORIZATIONS) {
+    errs.push({ field: "authorizationList", message: `must be an array of at most ${MAX_AUTHORIZATIONS} authorizations` });
+    return undefined;
+  }
+  if (!tx.to || tx.calls?.length) errs.push({ field: "authorizationList", message: "needs a transaction with a recipient, and cannot be combined with calls" });
+  return list.map((a, i) => {
+    const at = `authorizationList[${i}]`;
+    if (!isAddress(a?.address)) errs.push({ field: `${at}.address`, message: "must be a 0x-prefixed 20-byte address" });
+    const chainId = quantity(`${at}.chainId`, a?.chainId, errs);
+    return { address: a?.address, ...(chainId !== undefined && { chainId }) };
+  });
+}
+
 /** Validates and converts a transaction to wire format, reporting every problem at once. */
 export function toWireTransaction(tx: TransactionInput): WireTransaction {
   const errs: FieldError[] = [];
@@ -112,6 +131,8 @@ export function toWireTransaction(tx: TransactionInput): WireTransaction {
   if (tx.to) wire.to = tx.to;
   if (tx.data !== undefined) wire.data = tx.data;
   if (calls) wire.calls = calls;
+  const auths = authorizations(tx, errs);
+  if (auths) wire.authorizationList = auths;
   const q = (k: "value" | "gas" | "gasPrice" | "maxFeePerGas" | "maxPriorityFeePerGas") => {
     const v = quantity(k, tx[k], errs);
     if (v !== undefined) wire[k] = v;

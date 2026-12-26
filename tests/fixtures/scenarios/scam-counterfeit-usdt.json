@@ -1,0 +1,83 @@
+{
+  "name": "scam-counterfeit-usdt",
+  "description": "Pays real money for a token that calls itself USDT.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0xdead000000000000000000000000000000000001",
+    "value": "0",
+    "data": "0xe4849b320000000000000000000000000000000000000000000000000de0b6b3a7640000"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0xdead000000000000000000000000000000000001",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x647A139B234dCF9f91B1B749993604e715D3ACB8",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc20"
+      ],
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x6B175474E89094C44Da98b954EedeAC495271d0F",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc20"
+      ],
+      "atBlock": 19000000
+    }
+  ],
+  "symbols": {
+    "0x647A139B234dCF9f91B1B749993604e715D3ACB8": "USD₮"
+  },
+  "simulation": {
+    "backend": "fixture",
+    "status": "success",
+    "completeness": "full",
+    "chainId": 1,
+    "blockNumber": 19000000,
+    "gasUsed": 100000,
+    "assetTransfers": [
+      {
+        "asset": {
+          "kind": "erc20",
+          "address": "0x6B175474E89094C44Da98b954EedeAC495271d0F"
+        },
+        "from": "0x1111111111111111111111111111111111111111",
+        "to": "0xdead000000000000000000000000000000000001",
+        "amount": "1000000000000000000000"
+      },
+      {
+        "asset": {
+          "kind": "erc20",
+          "address": "0x647A139B234dCF9f91B1B749993604e715D3ACB8"
+        },
+        "from": "0xdead000000000000000000000000000000000001",
+        "to": "0x1111111111111111111111111111111111111111",
+        "amount": "1000000000"
+      }
+    ],
+    "durationMs": 0
+  },
+  "expect": {
+    "rules": [
+      "TXS-INTERACT-009"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

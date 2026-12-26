@@ -11,8 +11,14 @@ export interface HandoffCall {
   data?: string;
 }
 
+/** A contract whose code the account would run from now on (EIP-7702). */
+export interface HandoffAuthorization {
+  address: string;
+  chainId?: string;
+}
+
 export type Handoff =
-  | { kind: "tx"; chainId: string; from: string; to: string; value: string; data: string; gas: string; calls?: HandoffCall[] }
+  | { kind: "tx"; chainId: string; from: string; to: string; value: string; data: string; gas: string; calls?: HandoffCall[]; authorizationList?: HandoffAuthorization[] }
   | { kind: "sig"; chainId: string; from: string; method: string; content: string; origin: string };
 
 const MAX = 80_000;
@@ -50,5 +56,20 @@ export function parseHandoff(hash: string): Handoff | null {
         return { to: text(o.to), ...(o.value !== undefined && { value: decimal(o.value) }), ...(o.data !== undefined && { data: text(o.data) }) };
       })
     : undefined;
-  return { kind: "tx", ...common, to: text(r.to), value: decimal(r.value) || "0", data: text(r.data), gas: decimal(r.gas), ...(calls && calls.length > 0 && { calls }) };
+  const authorizationList = Array.isArray(r.authorizationList)
+    ? r.authorizationList.slice(0, 16).map((a: unknown): HandoffAuthorization => {
+        const o = (typeof a === "object" && a !== null ? a : {}) as Record<string, unknown>;
+        return { address: text(o.address), ...(o.chainId !== undefined && { chainId: decimal(o.chainId) }) };
+      })
+    : undefined;
+  return {
+    kind: "tx",
+    ...common,
+    to: text(r.to),
+    value: decimal(r.value) || "0",
+    data: text(r.data),
+    gas: decimal(r.gas),
+    ...(calls && calls.length > 0 && { calls }),
+    ...(authorizationList && authorizationList.length > 0 && { authorizationList }),
+  };
 }

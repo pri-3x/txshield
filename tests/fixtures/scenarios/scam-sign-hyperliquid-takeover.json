@@ -1,0 +1,61 @@
+{
+  "name": "scam-sign-hyperliquid-takeover",
+  "description": "Turns a Hyperliquid account into one that only the thief can use.",
+  "kind": "malicious",
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "eth_signTypedData_v4",
+    "typedData": {
+      "domain": {
+        "chainId": 1,
+        "name": "HyperliquidSignTransaction",
+        "verifyingContract": "0x0000000000000000000000000000000000000000"
+      },
+      "message": {
+        "hyperliquidChain": "Mainnet",
+        "nonce": 1,
+        "signers": "{\"authorizedUsers\":[\"0x9999999999999999999999999999999999999999\"],\"threshold\":1}"
+      },
+      "primaryType": "HyperliquidTransaction:ConvertToMultiSigUser",
+      "types": {
+        "EIP712Domain": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "chainId",
+            "type": "uint256"
+          },
+          {
+            "name": "verifyingContract",
+            "type": "address"
+          }
+        ],
+        "HyperliquidTransaction:ConvertToMultiSigUser": [
+          {
+            "name": "hyperliquidChain",
+            "type": "string"
+          },
+          {
+            "name": "signers",
+            "type": "string"
+          },
+          {
+            "name": "nonce",
+            "type": "uint64"
+          }
+        ]
+      }
+    },
+    "origin": "https://hyperliquid.example"
+  },
+  "expect": {
+    "rules": [
+      "TXS-SIGN-011"
+    ],
+    "minScore": 80,
+    "maxScore": 100
+  }
+}

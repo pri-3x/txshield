@@ -15,10 +15,11 @@ a short notice and the wallet opens as usual.
 
 | The site asks for | What is checked |
 |---|---|
-| `eth_sendTransaction`, `eth_signTransaction` | The whole transaction, simulated. An EIP-7702 authorization list (which hands the account to a contract) cannot be checked and always warns. |
+| `eth_sendTransaction`, `eth_signTransaction` | The whole transaction, simulated, with an EIP-7702 authorization list (which hands the account to a contract) and the fee. |
 | `wallet_sendCalls` (EIP-5792) | The whole batch, simulated in order as one transaction |
 | `eth_signTypedData`, `_v3`, `_v4` | What the signature allows: Permit, Permit2, marketplace orders, Safe multisig transactions |
 | `personal_sign`, `eth_sign` | Sign-in messages (compared with the site that asks), readable text, unreadable data |
+| `wallet_addEthereumChain` | For Ethereum and Sepolia only: stops a site that offers its own server for a network your wallet already knows. Other networks go straight to the wallet. |
 | `wallet_grantPermissions`, `wallet_requestExecutionPermissions` | Not analyzed. The warning lists what is asked for and says it could not be checked. |
 
 If a check fails (no server, timeout, unknown format), the warning says so and
@@ -32,7 +33,7 @@ The toolbar button shows whether the server answers, which networks it is
 connected to, and from which risk level the full warning appears. The other
 settings are behind the button in its corner.
 
-Status: prototype (v0.2.0). Chrome, Edge, and Brave, version 119 or later
+Status: prototype (v0.3.0). Chrome, Edge, and Brave, version 119 or later
 (Manifest V3). Not yet published to any extension store.
 
 ## Install
@@ -57,8 +58,9 @@ To use your own server (developer mode):
 
 `demo/index.html` is a fake airdrop dApp. Its buttons ask for a drainer
 "claim", a plain ETH send, an unlimited approval to a blocklisted address, a
-Permit signature, a batch that hides an approval, and a sign-in message for
-this site and for a different one. Without a wallet extension it uses a
+Permit signature, a batch that hides an approval, a sign-in message for this
+site and for a different one, the whole account (EIP-7702), and another server
+for Ethereum. Without a wallet extension it uses a
 built-in mock wallet.
 
 It needs a local Anvil chain with the demo contracts. Start a fresh one:
@@ -101,8 +103,9 @@ working on the warning's design. The API must allow the page's origin:
 
 Every request listed above (addresses, value, calldata, or the message text)
 goes to the API URL you configure, and nowhere else. The address of the site
-that asks is sent only with sign-in messages, where it is compared with the
-site named in the message. Transactions are sent with `persist: false`, a
+that asks is sent only with messages that one particular site should ask for:
+sign-in messages, and orders and logins of Hyperliquid and Polymarket. There it
+is compared with the site that the message is for. Transactions are sent with `persist: false`, a
 server with install tokens enabled never stores them regardless, and message
 checks are never stored by any server. "Full report" puts the request behind
 the `#` of the dashboard link; browsers do not send that part over the

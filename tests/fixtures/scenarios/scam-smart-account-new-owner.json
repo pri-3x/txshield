@@ -1,0 +1,26 @@
+{
+  "name": "scam-smart-account-new-owner",
+  "description": "A batch that quietly adds the thief as an owner of the victim's smart account.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "calls": [
+      {
+        "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "data": "0x095ea7b30000000000000000000000007a250d5630b4cf539739df2c5dacb4c659f2488d0000000000000000000000000000000000000000000000000000000000000001"
+      },
+      {
+        "to": "0x1111111111111111111111111111111111111111",
+        "data": "0x0f0f3f240000000000000000000000009999999999999999999999999999999999999999"
+      }
+    ]
+  },
+  "expect": {
+    "rules": [
+      "TXS-PATTERN-004"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

@@ -14,6 +14,9 @@ export type Needs =
   | "simulation"
   | "balances"
   | "prices"
+  | "history"
+  | "resale"
+  | "names"
   | "outcome"
   | "trace"
   | "source"
@@ -58,6 +61,8 @@ export const AREAS: Area[] = [
       { id: "TXS-APPROVAL-007", label: "Permission that lasts for months", needs: "calldata" },
       { id: "TXS-APPROVAL-008", label: "Permission for everything you hold", needs: "chain" },
       { id: "TXS-APPROVAL-009", label: "Lets someone act for your account", needs: "calldata" },
+      { id: "TXS-APPROVAL-010", label: "Permission that anyone can use", needs: "calldata" },
+      { id: "TXS-APPROVAL-011", label: "Hands your account to a contract", needs: "calldata" },
     ],
   },
   {
@@ -71,6 +76,9 @@ export const AREAS: Area[] = [
       { id: "TXS-INTERACT-004", label: "Unverified source code", needs: "source" },
       { id: "TXS-INTERACT-005", label: "Function call to an empty address", needs: "chain" },
       { id: "TXS-INTERACT-006", label: "Contracts not named in the call", needs: "trace" },
+      { id: "TXS-INTERACT-007", label: "Address that imitates another one", needs: "history" },
+      { id: "TXS-INTERACT-008", label: "Account that passes money on", needs: "chain" },
+      { id: "TXS-INTERACT-009", label: "Counterfeit token", needs: "names" },
     ],
   },
   {
@@ -84,6 +92,8 @@ export const AREAS: Area[] = [
       { id: "TXS-VALUE-004", label: "Coins sent to an odd function", needs: "calldata" },
       { id: "TXS-VALUE-005", label: "Whole balance leaves", needs: "balances" },
       { id: "TXS-VALUE-006", label: "Gives far more than it gets", needs: "prices" },
+      { id: "TXS-VALUE-007", label: "Money that only comes back in a test", needs: "simulation" },
+      { id: "TXS-VALUE-008", label: "Token that cannot be sold", needs: "resale" },
     ],
   },
   {
@@ -101,6 +111,9 @@ export const AREAS: Area[] = [
       { id: "TXS-PATTERN-008", label: "Hidden token transfer", needs: "calldata" },
       { id: "TXS-PATTERN-009", label: "Extra data after the call", needs: "calldata" },
       { id: "TXS-PATTERN-010", label: "Re-entrant call", needs: "trace" },
+      { id: "TXS-PATTERN-011", label: "Hidden order", needs: "calldata" },
+      { id: "TXS-PATTERN-012", label: "Swap at any price", needs: "calldata" },
+      { id: "TXS-PATTERN-013", label: "Absurd fee", needs: "simulation" },
     ],
   },
 ];
@@ -121,6 +134,7 @@ export const SIGNATURE_AREA: Area = {
     { id: "TXS-SIGN-008", label: "Shown differently than signed", needs: "readable" },
     { id: "TXS-SIGN-009", label: "Unknown message that may move assets", needs: "readable" },
     { id: "TXS-SIGN-010", label: "Pays far less than it should", needs: "recognized" },
+    { id: "TXS-SIGN-011", label: "Moves money at an exchange", needs: "recognized" },
   ],
 };
 
@@ -132,6 +146,8 @@ export interface CheckResult extends CheckDef {
 }
 
 type Missing = (n: Needs) => string | undefined;
+
+const NO_NAMES = "counterfeits are only known on Ethereum";
 
 /** Which data the server had, read from what both kinds of report share. */
 function sharedData(report: { enabledChecks: string[]; warnings?: string[] }) {
@@ -205,6 +221,13 @@ export function checkResults(report: RiskReport): AreaResult[] {
         return missing("simulation") ?? (noBalances ? "this simulator does not track balances" : undefined);
       case "prices":
         return missing("balances") ?? (report.transaction.chainId === 1 ? undefined : "market prices are only known on Ethereum");
+      case "names":
+        return missing("simulation") ?? (report.transaction.chainId === 1 ? undefined : NO_NAMES);
+      case "resale":
+        // Only eth_simulateV1 can try a sale after the purchase.
+        return missing("simulation") ?? (sim?.backend === "rpc-simulate" ? undefined : "this simulator cannot try to sell what was bought");
+      case "history":
+        return (report.warnings ?? []).some((w) => /^earlier payments could not be read/.test(w)) ? "your earlier payments could not be read" : undefined;
       case "trace":
         return !(success || reverted) ? "not simulated" : noTrace ? "no call trace from this simulator" : undefined;
       default:
@@ -227,7 +250,9 @@ export function signatureCheckResults(report: SignatureReport): AreaResult[] {
       case "recognized":
         return unknown;
       case "origin":
-        return unread ?? (kind === "sign_in" && (report.warnings ?? []).some((w) => /site that asked is not known/.test(w)) ? "the site that asks is not known" : undefined);
+        return unread ?? ((report.warnings ?? []).some((w) => /site that asked is not known/.test(w)) ? "the site that asks is not known" : undefined);
+      case "names":
+        return unknown ?? (report.signature.chainId === 1 ? undefined : NO_NAMES);
       case "chain":
       case "reputation":
       case "source":
@@ -243,6 +268,6 @@ export function signatureCheckResults(report: SignatureReport): AreaResult[] {
     ...runAreas([SIGNATURE_AREA], report, missing),
     // The permission checks read a permission; without a known one they have nothing to read.
     ...runAreas([permissions], report, (n) => unknown ?? missing(n)),
-    ...runAreas([{ ...parties, checks: parties.checks.filter((c) => ["TXS-INTERACT-001", "TXS-INTERACT-002", "TXS-INTERACT-004"].includes(c.id)) }], report, missing),
+    ...runAreas([{ ...parties, checks: parties.checks.filter((c) => ["TXS-INTERACT-001", "TXS-INTERACT-002", "TXS-INTERACT-004", "TXS-INTERACT-007", "TXS-INTERACT-009"].includes(c.id)) }], report, missing),
   ];
 }

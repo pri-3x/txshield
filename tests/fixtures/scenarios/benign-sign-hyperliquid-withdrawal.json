@@ -1,0 +1,67 @@
+{
+  "name": "benign-sign-hyperliquid-withdrawal",
+  "description": "A withdrawal to the user's own address.",
+  "kind": "benign",
+  "falsePositiveCase": true,
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "eth_signTypedData_v4",
+    "typedData": {
+      "domain": {
+        "chainId": 1,
+        "name": "HyperliquidSignTransaction",
+        "verifyingContract": "0x0000000000000000000000000000000000000000"
+      },
+      "message": {
+        "amount": "100",
+        "destination": "0x1111111111111111111111111111111111111111",
+        "hyperliquidChain": "Mainnet",
+        "time": 1
+      },
+      "primaryType": "HyperliquidTransaction:Withdraw",
+      "types": {
+        "EIP712Domain": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "chainId",
+            "type": "uint256"
+          },
+          {
+            "name": "verifyingContract",
+            "type": "address"
+          }
+        ],
+        "HyperliquidTransaction:Withdraw": [
+          {
+            "name": "hyperliquidChain",
+            "type": "string"
+          },
+          {
+            "name": "destination",
+            "type": "string"
+          },
+          {
+            "name": "amount",
+            "type": "string"
+          },
+          {
+            "name": "time",
+            "type": "uint64"
+          }
+        ]
+      }
+    },
+    "origin": "https://app.hyperliquid.xyz"
+  },
+  "expect": {
+    "absentRules": [
+      "TXS-SIGN-011"
+    ],
+    "minScore": 0,
+    "maxScore": 19
+  }
+}

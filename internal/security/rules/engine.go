@@ -174,9 +174,10 @@ func Default(cfg Config) []interfaces.Rule {
 	rs := approvals.Rules(cfg.Approvals)
 	rs = append(rs,
 		blocklistedRule{}, suspiciousRule{}, unknownTargetRule{}, unverifiedRule{}, calldataToEOARule{}, unexpectedCallsRule{},
-		unexpectedOutflowRule{}, multiAssetOutflowRule{}, netLossRule{}, valueToNonPayableRule{}, fullBalanceRule{}, unfairTradeRule{},
+		lookAlikeRule{}, sweptRule{}, counterfeitRule{},
+		unexpectedOutflowRule{}, multiAssetOutflowRule{}, netLossRule{}, valueToNonPayableRule{}, fullBalanceRule{}, unfairTradeRule{}, boomerangRule{}, unsellableRule{},
 		delegatecallRule{}, signedPermitRule{}, batchRule{}, ownershipRule{}, upgradeRule{}, selfdestructRule{},
-		flashLoanRule{}, embeddedTransferRule{}, trailingDataRule{}, reentrancyRule{},
+		flashLoanRule{}, embeddedTransferRule{}, trailingDataRule{}, reentrancyRule{}, hiddenOrderRule{}, anyPriceRule{}, wastefulRule{},
 		revertRule{},
 	)
 	return rs
@@ -187,6 +188,6 @@ func Default(cfg Config) []interfaces.Rule {
 // signature rules.
 func ForSignatures(cfg Config) []interfaces.Rule {
 	rs := approvals.Rules(cfg.Approvals)
-	rs = append(rs, blocklistedRule{}, suspiciousRule{}, unverifiedRule{})
+	rs = append(rs, blocklistedRule{}, suspiciousRule{}, unverifiedRule{}, lookAlikeRule{}, counterfeitRule{})
 	return append(rs, signature.Rules()...)
 }

@@ -51,6 +51,25 @@ var knownSelectors = map[string]string{ //nolint:gosec // function selectors, no
 	"flash(address,uint256,uint256,bytes)":                                                       "0x490e6cbc",
 	"flashLoan(address,address,uint256,bytes)":                                                   "0x5cffe9de",
 	"swap(uint256,uint256,address,bytes)":                                                        "0x022c0d9f",
+	// Permissions, orders, and account changes that scams use.
+	"approveAndCall(address,uint256,bytes)":    "0xcae9ca51",
+	"transferAndCall(address,uint256,bytes)":   "0x4000aea0",
+	"setRelayerApproval(address,address,bool)": "0xfa6e671d",
+	"setAccountOperator(address,address,bool)": "0x9f5c462a",
+	"setOperator(bytes19,address,uint256)":     "0xc14c11bf",
+	"setUserPositionManager(address,bool)":     "0x8874e104",
+	"approve(address,bool)":                    "0x3d140d21",
+	"hope(address)":                            "0xa3b22fc4",
+	"cdpAllow(uint256,address,uint256)":        "0x0b63fb62",
+	"urnAllow(address,uint256)":                "0xb68f4004",
+	"give(uint256,address)":                    "0xfcafcc68",
+	"authorizeOperator(address)":               "0x959b8c3f",
+	"setPreSignature(bytes,bool)":              "0xec6cb13f",
+	"approveHash(bytes32)":                     "0xd4d9bdcd",
+	"addOwnerAddress(address)":                 "0x0f0f3f24",
+	"addOwnerPublicKey(bytes32,bytes32)":       "0x29565e3b",
+	"installModule(uint256,address,bytes)":     "0x9517e29f",
+	"validate(((address,address,(uint8,address,uint256,uint256,uint256)[],(uint8,address,uint256,uint256,uint256,address)[],uint8,uint256,uint256,bytes32,uint256,bytes32,uint256),bytes)[])": "0x88147732",
 }
 
 func TestBuiltinSelectors(t *testing.T) {

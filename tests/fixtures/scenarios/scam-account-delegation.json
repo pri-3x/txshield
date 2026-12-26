@@ -1,0 +1,42 @@
+{
+  "name": "scam-account-delegation",
+  "description": "An EIP-7702 authorization for an unknown contract: its code controls the account from then on.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x1111111111111111111111111111111111111111",
+    "value": "0",
+    "authorizationList": [
+      {
+        "chainId": "1",
+        "address": "0x6666666666666666666666666666666666666666"
+      }
+    ]
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x1111111111111111111111111111111111111111",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x6666666666666666666666666666666666666666",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "expect": {
+    "rules": [
+      "TXS-APPROVAL-011"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

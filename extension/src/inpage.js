@@ -16,7 +16,8 @@
   if (window.__txshieldInpage) return;
   Object.defineProperty(window, "__txshieldInpage", { value: true });
 
-  // Everything that can move assets or give someone else the power to.
+  // Everything that can move assets or give someone else the power to, and
+  // what decides which server the wallet believes.
   const CHECKED = new Set([
     "eth_sendTransaction",
     "eth_signTransaction",
@@ -29,6 +30,7 @@
     "eth_signTypedData_v4",
     "wallet_grantPermissions",
     "wallet_requestExecutionPermissions",
+    "wallet_addEthereumChain",
   ]);
   const ACK_TIMEOUT_MS = 2000; // no answer from the content script: extension not active
   const wrapped = new WeakMap(); // original provider -> wrapper

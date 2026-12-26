@@ -1,0 +1,64 @@
+{
+  "name": "scam-stolen-account-passes-money-on",
+  "description": "ETH sent to an account that runs a sweeper (EIP-7702): it goes on to the thief at once.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x9999999999999999999999999999999999999999",
+    "value": "1000000000000000000"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x9999999999999999999999999999999999999999",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "implementation": "0x6666666666666666666666666666666666666666",
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x8888888888888888888888888888888888888888",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "simulation": {
+    "backend": "fixture",
+    "status": "success",
+    "completeness": "full",
+    "chainId": 1,
+    "blockNumber": 19000000,
+    "gasUsed": 100000,
+    "assetTransfers": [
+      {
+        "asset": {
+          "kind": "native"
+        },
+        "from": "0x1111111111111111111111111111111111111111",
+        "to": "0x9999999999999999999999999999999999999999",
+        "amount": "1000000000000000000"
+      },
+      {
+        "asset": {
+          "kind": "native"
+        },
+        "from": "0x9999999999999999999999999999999999999999",
+        "to": "0x8888888888888888888888888888888888888888",
+        "amount": "1000000000000000000"
+      }
+    ],
+    "durationMs": 0
+  },
+  "expect": {
+    "rules": [
+      "TXS-INTERACT-008"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

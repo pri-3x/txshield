@@ -52,6 +52,10 @@ describe("headline", () => {
 
   it("puts failure first and never fills gaps with reassurance", () => {
     expect(headline(report({ approvals: [grant()] }, { status: "reverted" }))).toMatch(/would fail/);
+    // Handing over the account (EIP-7702) works even then.
+    const findings = [{ ruleId: "TXS-APPROVAL-011", severity: "high", title: "x", fingerprint: "x", subjects: ["0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"] }] as unknown as RiskReport["findings"];
+    expect(headline(report({ findings }, { status: "reverted" }))).toBe("This puts the whole account under the control of 0xCf7E…0Fc9, even though the transaction itself would fail.");
+    expect(headline(report({ findings }))).toBe("This puts the whole account under the control of 0xCf7E…0Fc9.");
     expect(headline(report({}, null))).toBe("This request could not be fully checked.");
     expect(headline(report({}))).toBe("This moves nothing in or out of the wallet.");
     for (const r of [report({}, null), report({}), report({ approvals: [grant()] })]) expect(headline(r)).not.toMatch(/\bsafe\b/i);
@@ -122,6 +126,16 @@ describe("effects", () => {
     expect(effects(report({}, null)).known).toBe(false);
     expect(effects(report({ approvals: [grant()] }, { status: "reverted" })).permissions).toEqual([]);
     expect(effects(report({ approvals: [grant()] }, null)).permissions).toHaveLength(1);
+  });
+
+  it("does not call it nothing when someone gets a say over the account", () => {
+    const f = (ruleId: string, title: string, subjects: string[]) => ({ ruleId, title, subjects, severity: "high", fingerprint: ruleId }) as unknown as RiskReport["findings"][number];
+    const code = "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B";
+    const from = report({}).transaction.from;
+    const findings = [f("TXS-APPROVAL-011", "x", [code]), f("TXS-APPROVAL-009", "Lets someone else act for your account", []), f("TXS-PATTERN-004", "Gives someone control of your smart account", [from]), f("TXS-PATTERN-004", "Ownership change", [code])];
+    expect(effects(report({ findings })).control).toEqual([{ title: "The whole account", by: code }, { title: "Lets someone else act for your account" }, { title: "Gives someone control of your smart account" }]);
+    // Of these, only the hand-over survives a transaction that fails.
+    expect(effects(report({ findings }, { status: "reverted" })).control).toEqual([{ title: "The whole account", by: code }]);
   });
 });
 

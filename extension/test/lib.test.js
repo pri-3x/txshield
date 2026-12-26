@@ -89,6 +89,10 @@ describe("requests the server could not fully check", () => {
   it("keeps the stronger headline of a risky or failing transaction", () => {
     expect(lib.viewModel({ ...approve, simulation: undefined, warnings: offline }, {}).headline).toMatch(/^Don't sign this\. It lets/);
     expect(lib.viewModel({ ...send, simulation: { status: "reverted" } }, {}).headline).toMatch(/would fail/);
+    // Handing over the account works even when the transaction fails.
+    const handOver = (severity) => ({ ...send, simulation: { status: "reverted" }, findings: [{ ruleId: "TXS-APPROVAL-011", severity, title: "x", subjects: ["0xCf7Ed3AccA5a467e9e704C703E8D87F634fB0Fc9"] }] });
+    expect(lib.viewModel(handOver("high"), {}).headline).toBe("Don't sign this. It puts your whole account under the control of 0xCf7E…0Fc9, even though the transaction itself would fail.");
+    expect(lib.viewModel(handOver("low"), {}).headline).toMatch(/^This transaction would fail/);
   });
 
   it("stops a signed permission when nobody could look at who gets it", () => {
@@ -207,6 +211,25 @@ describe("notice", () => {
     expect(lib.decide(risky, 40)).toBe("allow");
     expect(lib.notice(risky)).toContain("Moderate risk (28 of 100), below your warning level: Permission covers everything you hold of this token.");
     for (const r of [send, approve, drainer, batch, permit, signIn, wrongSite, risky]) expect(lib.notice(r)).not.toMatch(/no significant|\bsafe\b|no risk/i);
+  });
+
+  it("says who gets a say over the account, which no list of tokens shows", () => {
+    const by = "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B";
+    const f = (ruleId, severity, title, subjects) => ({ ruleId, severity, title, subjects, description: `${title}: ${by}.` });
+    const wallet = lib.notice(call({ findings: [f("TXS-APPROVAL-011", "low", "Runs the code of MetaMask", [by])] }));
+    expect(wallet).toContain("Runs the code of MetaMask: 0x63c0…E32B.");
+    expect(wallet).not.toContain("Nothing leaves your wallet");
+    expect(lib.notice(call({ findings: [f("TXS-APPROVAL-009", "low", "Lets someone else act for your account", [usdc, by])] }))).not.toContain("Nothing leaves your wallet");
+    // A new owner of some other contract is not control over this account.
+    expect(lib.notice(call({ findings: [f("TXS-PATTERN-004", "medium", "Ownership change", [usdc])] }))).toContain("Nothing leaves your wallet");
+
+    const high = (finding) => ({ ...call({ findings: [finding] }), risk: { score: 60, category: "high", confidence: "high", contributions: [] } });
+    expect(lib.viewModel(high(f("TXS-APPROVAL-009", "high", "Lets someone else act for your account", [usdc, by])), {}).headline).toBe("Don't sign this. It lets someone else act for your account.");
+    expect(lib.viewModel(high(f("TXS-PATTERN-004", "high", "Gives someone control of your smart account", [FROM, by])), {}).headline).toBe("Don't sign this. It gives someone control of your smart account.");
+    const signed = structuredClone(signIn);
+    Object.assign(signed, { risk: { score: 60, category: "high", confidence: "high", contributions: [] }, approvals: [], findings: [f("TXS-APPROVAL-009", "high", "Lets someone else act for your account", [usdc, by])] });
+    signed.signature.kind = "account_permission";
+    expect(lib.signatureViewModel(signed, {}).headline).toBe("Don't sign this. It lets someone else act for your account.");
   });
 
   it("does not claim to understand a function it could not read", () => {
@@ -371,8 +394,41 @@ describe("toCheck", () => {
     const text = "shop.example wants you to sign in with your Ethereum account:\n" + FROM;
     expect(check("personal_sign", [text, FROM]).request.origin).toBe(ORIGIN);
     expect(check("personal_sign", ["0x" + Buffer.from(text).toString("hex"), FROM]).request.origin).toBe(ORIGIN);
-    expect(check("personal_sign", ["I agree to the terms", FROM]).request).not.toHaveProperty("origin");
+    expect(check("personal_sign", ["Vote for proposal 7", FROM]).request).not.toHaveProperty("origin");
     expect(check("eth_signTypedData_v4", [FROM, typed]).request).not.toHaveProperty("origin");
+    // Sites that write their own sign-in text.
+    expect(check("personal_sign", ["Welcome to OpenSea!\nClick to sign in", FROM]).request.origin).toBe(ORIGIN);
+  });
+
+  it("names the site for messages that only one site should ask for", () => {
+    for (const primaryType of ["ClobAuth", "HyperliquidTransaction:Withdraw"]) {
+      const own = { ...typed, primaryType };
+      expect(check("eth_signTypedData_v4", [FROM, own]).request.origin).toBe(ORIGIN);
+      expect(check("eth_signTypedData_v4", [FROM, JSON.stringify(own)]).request.origin).toBe(ORIGIN);
+    }
+    expect(check("eth_signTypedData_v4", [FROM, "{broken"]).request).not.toHaveProperty("origin");
+  });
+
+  it("passes on who would control the account (EIP-7702)", () => {
+    const list = [{ chainId: 0, contractAddress: TO, nonce: "0x1", yParity: "0x0" }, { chainId: "0x1", address: FROM }, { address: TO }];
+    expect(check("eth_sendTransaction", [{ to: FROM, authorizationList: list }]).request.authorizationList).toEqual([{ address: TO, chainId: "0" }, { address: FROM, chainId: "0x1" }, { address: TO }]);
+    expect(check("eth_sendTransaction", [{ to: FROM, authorizationList: [] }]).request).not.toHaveProperty("authorizationList");
+  });
+
+  it("passes on the fee when it is complete", () => {
+    const fees = (tx) => {
+      const { maxFeePerGas, maxPriorityFeePerGas } = check("eth_sendTransaction", [{ to: TO, ...tx }]).request;
+      return [maxFeePerGas, maxPriorityFeePerGas];
+    };
+    expect(fees({ maxFeePerGas: "0x20", maxPriorityFeePerGas: "0x10" })).toEqual(["0x20", "0x10"]);
+    // Anything odd is left out: the wallet replaces it, and the check must go on.
+    for (const tx of [{ maxPriorityFeePerGas: "0x10" }, { maxFeePerGas: "0x20" }, { maxFeePerGas: "0x1", maxPriorityFeePerGas: "0x2" }, { maxFeePerGas: {}, maxPriorityFeePerGas: "0x2" }]) expect(fees(tx)).toEqual([undefined, undefined]);
+  });
+
+  it("lets a site add a network that the wallet does not know", () => {
+    expect(check("wallet_addEthereumChain", [{ chainId: "0x2105", rpcUrls: ["https://mainnet.base.org"] }])).toMatchObject({ ok: true, skip: true });
+    expect(check("wallet_addEthereumChain", [{ chainId: "0x1" }])).toMatchObject({ ok: true, skip: true });
+    expect(check("wallet_addEthereumChain", undefined)).toMatchObject({ ok: true, skip: true });
   });
 
   it("turns a wallet batch into one analyze request", () => {
@@ -389,6 +445,10 @@ describe("toCheck", () => {
     ["wallet_sendCalls", [{ calls: [{ to: FROM }, { data: "0x6080" }] }], "transaction", /call 2 creates a contract/],
     ["wallet_sendCalls", [{ calls: [{ to: "nope" }] }], "transaction", /call 1: invalid recipient/],
     ["eth_sendTransaction", [{ to: FROM, authorizationList: [{}] }], "transaction", /EIP-7702/],
+    ["eth_sendTransaction", [{ to: FROM, authorizationList: [{ address: TO, chainId: {} }] }], "transaction", /EIP-7702/],
+    ["eth_sendTransaction", [{ data: "0x6080", authorizationList: [{ address: TO }] }], "transaction", /EIP-7702/],
+    ["wallet_addEthereumChain", [{ chainId: "0x1", rpcUrls: ["https://rpc.evil.example/x"] }], "network", /use rpc\.evil\.example for Ethereum/],
+    ["wallet_addEthereumChain", [{ chainId: "0xaa36a7", rpcUrls: ["nonsense"] }], "network", /use another server for Sepolia/],
     ["eth_sendTransaction", undefined, "transaction", /missing transaction/],
     ["eth_signTypedData_v4", undefined, "signature", /missing parameters/],
     ["eth_signTypedData_v4", [FROM], "signature", /message to sign is missing/],

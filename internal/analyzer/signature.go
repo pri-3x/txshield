@@ -76,6 +76,8 @@ func (a *Analyzer) AnalyzeSignature(ctx context.Context, req SignatureRequest) (
 		ac.ReputationSources = a.d.Reputation.Sources()
 	}
 
+	ac.TokenSymbol = a.symbolsOf(ctx, m, ac.BlockNumber)
+
 	inner, err := a.safeTransaction(ctx, m, req.RequestID, &warnings)
 	if err != nil {
 		return nil, err
@@ -321,4 +323,16 @@ func (a *Analyzer) describeAssets(ctx context.Context, chainID, block uint64, li
 	for _, ref := range refs {
 		applyMeta(ref, meta)
 	}
+}
+
+// symbolsOf reads what the tokens that an order pays with call themselves.
+func (a *Analyzer) symbolsOf(ctx context.Context, m *signature.Interpretation, block uint64) map[common.Address]string {
+	var refs []*models.AssetRef
+	for i := range m.Facts.Incoming {
+		refs = append(refs, &m.Facts.Incoming[i].Asset)
+	}
+	if len(refs) == 0 || block == 0 {
+		return nil
+	}
+	return symbols(a.tokenMetaFor(ctx, m.ChainID, block, refs))
 }

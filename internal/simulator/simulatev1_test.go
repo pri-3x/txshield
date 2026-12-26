@@ -83,6 +83,9 @@ var (
 	drainer  = common.HexToAddress("0x4444444444444444444444444444444444444444")
 )
 
+// paidGas is the result of the call that gives the sender money for gas.
+var paidGas = map[string]any{"status": "0x1", "gasUsed": "0x5208", "returnData": "0x", "logs": []any{}}
+
 func word(b []byte) string { return "0x" + common.Bytes2Hex(common.LeftPadBytes(b, 32)) }
 
 func addrWord(a common.Address) string { return word(a.Bytes()) }
@@ -127,7 +130,7 @@ func TestRPCSimulateDrainer(t *testing.T) {
 			return nil, &evm.RPCError{Code: -32601, Message: "method not found"}
 		}
 		if n == 1 {
-			return []any{map[string]any{"calls": []any{map[string]any{
+			return []any{map[string]any{"calls": []any{paidGas, map[string]any{
 				"status": "0x1", "gasUsed": "0x1d4c0", "returnData": "0x",
 				"logs": []any{
 					// native 1 ETH sender -> drainer (geth pseudo-log)
@@ -137,8 +140,9 @@ func TestRPCSimulateDrainer(t *testing.T) {
 				},
 			}}}}, nil
 		}
-		// Balance round trip: [balanceOf, tx, balanceOf].
+		// Balance round trip: [gas money, balanceOf, tx, balanceOf].
 		return []any{map[string]any{"calls": []any{
+			paidGas,
 			map[string]any{"status": "0x1", "returnData": amountWord(500), "logs": []any{}, "gasUsed": "0x1"},
 			map[string]any{"status": "0x1", "returnData": "0x", "logs": []any{}, "gasUsed": "0x1"},
 			map[string]any{"status": "0x1", "returnData": amountWord(0), "logs": []any{}, "gasUsed": "0x1"},
@@ -214,7 +218,7 @@ func TestRPCSimulateRevert(t *testing.T) {
 		if r, e, ok := baseHandler(m); ok {
 			return r, e
 		}
-		return []any{map[string]any{"calls": []any{map[string]any{
+		return []any{map[string]any{"calls": []any{paidGas, map[string]any{
 			"status": "0x0", "gasUsed": "0x5208", "returnData": revertData, "logs": []any{},
 			"error": map[string]any{"code": 3, "message": "execution reverted: nope", "data": revertData},
 		}}}}, nil

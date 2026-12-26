@@ -167,10 +167,56 @@ var safeControl = map[string]string{
 	"setFallbackHandler":    "changes the contract that answers other calls to the Safe",
 }
 
+type accountChange struct {
+	title, description string
+	severity           models.Severity
+	subjects           []string
+}
+
+// ownAccount explains a call that a smart account makes to itself, or that
+// changes who controls it.
+func ownAccount(ac *interfaces.AnalysisContext, fr core.Frame) (accountChange, bool) {
+	c := fr.Call
+	self := fr.Self == ac.Tx.From && fr.Sender == ac.Tx.From && (fr.Depth > 0 || !ac.Tx.IsBatch())
+	if c.Standard != "smart-account" {
+		// Anything that a site makes an account call on itself changes the
+		// account. A batch is written as such a call, but starts at depth 0.
+		if self && c.Kind == models.CallUnknown {
+			return accountChange{"Changes your own smart account", fmt.Sprintf("The request makes your account call itself with a function that TxShield does not know (%s). Such calls change who controls the account.", c.Selector),
+				models.SeverityMedium, nil}, true
+		}
+		return accountChange{}, false
+	}
+	out := accountChange{title: "Gives someone control of your smart account", severity: models.SeverityHigh}
+	switch c.Method {
+	case "addOwnerAddress":
+		v, _ := core.Param(c, "owner")
+		a, _ := core.AsAddress(v)
+		out.description = fmt.Sprintf("Adds %s as an owner of %s. Every owner can move everything in it.", a.Hex(), fr.Self.Hex())
+		out.subjects = []string{a.Hex()}
+	case "addOwnerPublicKey":
+		out.description = fmt.Sprintf("Adds a key as an owner of %s. Whoever holds the key can move everything in it.", fr.Self.Hex())
+	default: // installModule
+		v, _ := core.Param(c, "module")
+		a, _ := core.AsAddress(v)
+		out.description = fmt.Sprintf("Installs %s in %s. A module can move everything in the account.", a.Hex(), fr.Self.Hex())
+		out.subjects = []string{a.Hex()}
+	}
+	return out, true
+}
+
 func (r ownershipRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
 		c := fr.Call
+		if own, ok := ownAccount(ac, fr); ok {
+			f := core.NewFinding(r.Metadata(), fr.Self.Hex(), c.Signature+c.Selector)
+			f.Title, f.Description, f.Severity = own.title, own.description, own.severity
+			f.Mitigation = "Sign only if you started this in your wallet's own settings."
+			f.Subjects = append([]string{fr.Self.Hex()}, own.subjects...)
+			out = append(out, f)
+			return
+		}
 		safe := safeControl[c.Method]
 		if c.Standard != "ownable" && (c.Standard != "gnosis-safe" || safe == "") {
 			return
@@ -573,3 +619,220 @@ func (r revertRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) 
 	f.Description = fmt.Sprintf("Reverted at block %d: %s", ac.Simulation.BlockNumber, logging.Sanitize(reason, 200))
 	return []models.Finding{f}, nil
 }
+
+// --- TXS-PATTERN-011 --------------------------------------------------------
+
+type hiddenOrderRule struct{}
+
+func (hiddenOrderRule) Metadata() models.RuleMetadata {
+	return models.RuleMetadata{
+		ID: "TXS-PATTERN-011", Name: "Approves an order or transaction ahead of time",
+		Description:        "The transaction approves something that is carried out later: an order at an exchange or marketplace, or a transaction of a Safe. The wallet shows no assets leaving, and often only a hash of what is approved.",
+		Category:           models.CategoryDangerousPattern,
+		DefaultSeverity:    models.SeverityMedium,
+		DefaultConfidence:  models.ConfidenceHigh,
+		Mitigation:         "Sign only if you placed this order or proposed this transaction yourself, and check its terms on the application's own site.",
+		FalsePositiveNotes: "Smart accounts place orders this way on CoW Swap, and Safe owners approve transactions with it. Ordinary accounts sign orders instead.",
+	}
+}
+
+func (r hiddenOrderRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+	var out []models.Finding
+	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
+		c := fr.Call
+		if c.Standard != "on-chain-order" {
+			return
+		}
+		f := core.NewFinding(r.Metadata(), fr.Self.Hex(), c.Method)
+		f.Subjects = []string{fr.Self.Hex()}
+		switch c.Method {
+		case "setPreSignature":
+			v, _ := core.Param(c, "signed")
+			if on, ok := core.AsBool(v); ok && !on {
+				return // takes the approval back
+			}
+			f.Description = "Approves an order at CoW Swap. The transaction holds only the order's number, so neither you nor TxShield can see what it sells, for how much, or who gets the money."
+		case "approveHash":
+			f.Description = fmt.Sprintf("Approves a transaction of the Safe %s by its hash alone. Neither you nor TxShield can see what it does.", fr.Self.Hex())
+		default: // validate
+			v, _ := core.Param(c, "orders")
+			orders, _ := v.([]any)
+			f.Description = fmt.Sprintf("Puts %d order(s) on the marketplace that anyone can fill later.", len(orders))
+			if n := givenAway(orders, ac.Tx.From); n > 0 {
+				f.Title = "Order gives assets away for nothing"
+				f.Description += fmt.Sprintf(" %d of them pay your account nothing.", n)
+				f.Severity = models.SeverityCritical
+				f.Mitigation = "Do not sign. Anyone can take the assets without paying you."
+			}
+		}
+		out = append(out, f)
+	})
+	return out, nil
+}
+
+// givenAway counts the Seaport orders of offerer that offer something and pay
+// offerer nothing.
+func givenAway(orders []any, offerer common.Address) int {
+	count := 0
+	for _, o := range orders {
+		p, _ := core.Field(o, "parameters")
+		who, _ := core.Field(p, "offerer")
+		if a, ok := core.AsAddress(who); !ok || a != offerer {
+			continue
+		}
+		offer, _ := core.Field(p, "offer")
+		if items, _ := offer.([]any); len(items) == 0 {
+			continue
+		}
+		paid := false
+		cons, _ := core.Field(p, "consideration")
+		items, _ := cons.([]any)
+		for _, it := range items {
+			to, _ := core.Field(it, "recipient")
+			amount, _ := core.Field(it, "endAmount")
+			a, _ := core.AsAddress(to)
+			n, ok := core.AsBig(amount)
+			paid = paid || a == offerer && ok && n.Sign() > 0
+		}
+		if !paid {
+			count++
+		}
+	}
+	return count
+}
+
+// --- TXS-PATTERN-012 --------------------------------------------------------
+
+type anyPriceRule struct{}
+
+func (anyPriceRule) Metadata() models.RuleMetadata {
+	return models.RuleMetadata{
+		ID: "TXS-PATTERN-012", Name: "Swap accepts any price",
+		Description:        "The swap names no lowest amount that it has to pay out. Others can move the price just before it runs and keep the difference, down to almost nothing. A real exchange always fills in a limit.",
+		Category:           models.CategoryDangerousPattern,
+		DefaultSeverity:    models.SeverityMedium,
+		DefaultConfidence:  models.ConfidenceHigh,
+		Mitigation:         "Do not sign. Set a slippage limit on the exchange's own site and try again.",
+		FalsePositiveNotes: "Trading bots and some wallets leave the limit out for tiny amounts. Swaps that pay in less than 0.01 ETH worth are not reported, as far as TxShield knows the price.",
+	}
+}
+
+func (r anyPriceRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+	limited, open := false, false
+	var where common.Address
+	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
+		c := fr.Call
+		name := ""
+		switch {
+		case strings.HasPrefix(c.Method, "swapExact") && (c.Standard == "uniswap-v2-router" || c.Standard == "uniswap-swaprouter02"),
+			c.Method == "V2_SWAP_EXACT_IN", c.Method == "V3_SWAP_EXACT_IN":
+			name = "amountOutMin"
+		case (c.Method == "exactInput" || c.Method == "exactInputSingle") && (c.Standard == "uniswap-v3-router" || c.Standard == "uniswap-swaprouter02"):
+			name = "amountOutMinimum"
+		case c.Method == "unwrapWETH9" || c.Method == "sweepToken":
+			v, _ := core.Param(c, "amountMinimum")
+			n, ok := core.AsBig(v)
+			limited = limited || ok && n.Sign() > 0
+			return
+		case c.CallType == models.CallTypeRouterCommand:
+			// These carry the limit for the whole transaction; what cannot be
+			// read, such as a V4 swap, may hold one too.
+			min := map[string]string{"SWEEP": "amountMin", "UNWRAP_WETH": "amountMin", "BALANCE_CHECK_ERC20": "minBalance"}[c.Method]
+			v, _ := core.Param(c, min)
+			n, ok := core.AsBig(v)
+			limited = limited || ok && n.Sign() > 0 || c.Kind != models.CallContract
+			return
+		default:
+			return
+		}
+		v, ok := core.Param(c, name)
+		if !ok {
+			params, _ := core.Param(c, "params")
+			v, ok = core.Field(params, name)
+		}
+		n, isNumber := core.AsBig(v)
+		if !ok || !isNumber {
+			return
+		}
+		if n.Sign() == 0 {
+			open, where = true, fr.Self
+		} else {
+			limited = true
+		}
+	})
+	if !open || limited || r.small(ac) {
+		return nil, nil
+	}
+	f := core.NewFinding(r.Metadata(), where.Hex())
+	f.Subjects = []string{where.Hex()}
+	return []models.Finding{f}, nil
+}
+
+// small reports whether what the sender pays is known to be worth little.
+func (anyPriceRule) small(ac *interfaces.AnalysisContext) bool {
+	if !simUsable(ac) {
+		return false
+	}
+	var gives []models.SignedAsset
+	for _, b := range ac.Simulation.BalanceChanges {
+		if d, ok := new(big.Int).SetString(string(b.Delta), 10); ok && d.Sign() < 0 && common.HexToAddress(b.Owner) == ac.Tx.From {
+			gives = append(gives, models.SignedAsset{Asset: b.Asset, Amount: models.QuantityFromBig(d.Neg(d))})
+		}
+	}
+	if len(gives) == 0 {
+		return false
+	}
+	paid, known := core.Worth(ac.Prices, gives, true)
+	return known && paid.Cmp(tradeFloorWei) < 0
+}
+
+// --- TXS-PATTERN-013 --------------------------------------------------------
+
+type wastefulRule struct{}
+
+func (wastefulRule) Metadata() models.RuleMetadata {
+	return models.RuleMetadata{
+		ID: "TXS-PATTERN-013", Name: "Costs far more in fees than it should",
+		Description:        "A token approval or transfer uses many times the gas it needs, or the site asks for a fee far above the market. Worthless airdropped tokens do this to do work for their maker, such as minting other tokens, at your expense.",
+		Category:           models.CategoryDangerousPattern,
+		DefaultSeverity:    models.SeverityMedium,
+		DefaultConfidence:  models.ConfidenceHigh,
+		Mitigation:         "Do not sign. Leave tokens alone that appeared in your wallet uninvited, and let your wallet choose the fee.",
+		FalsePositiveNotes: "Some tokens pay out rewards during a transfer. The limit of 500,000 gas is about ten times what an ordinary transfer uses.",
+	}
+}
+
+// ordinaryGas is far more than approving or sending a token takes.
+const ordinaryGas = 500_000
+
+func (r wastefulRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+	if !simUsable(ac) {
+		return nil, nil
+	}
+	var out []models.Finding
+	if c := ac.Decoded; c != nil && c.Kind == models.CallContract && ac.Simulation.GasUsed > ordinaryGas {
+		switch c.Method {
+		case "approve", "transfer", "transferFrom", "increaseAllowance", "setApprovalForAll":
+			f := core.NewFinding(r.Metadata(), "gas")
+			f.Description = fmt.Sprintf("%s uses %d units of gas in the simulation. An ordinary token needs less than a tenth of that.", c.Method, ac.Simulation.GasUsed)
+			f.Subjects = []string{ac.Tx.To.Hex()}
+			out = append(out, f)
+		}
+	}
+	// The part of the fee above the market goes to the block's producer.
+	tip := ac.Tx.MaxPriorityFeePerGas
+	if tip == nil || ac.Simulation.GasUsed == 0 {
+		return out, nil
+	}
+	cost := new(big.Int).Mul(tip, new(big.Int).SetUint64(ac.Simulation.GasUsed))
+	if tip.Cmp(absurdTip) > 0 && cost.Cmp(tradeFloorWei) > 0 {
+		f := core.NewFinding(r.Metadata(), "fee")
+		f.Title = "The site asks for an absurdly high fee"
+		f.Description = fmt.Sprintf("The request offers block producers %s ETH on top of the ordinary fee.", core.Ether(cost))
+		out = append(out, f)
+	}
+	return out, nil
+}
+
+// absurdTip is 500 gwei. Ordinary tips are below 5.
+var absurdTip = big.NewInt(500_000_000_000)

@@ -77,3 +77,42 @@ func TestParseSignatureRequest(t *testing.T) {
 		}
 	}
 }
+
+func TestParseAuthorizations(t *testing.T) {
+	const a, b = "0x1111111111111111111111111111111111111111", "0x2222222222222222222222222222222222222222"
+	parse := func(r TransactionRequest) (*Transaction, error) {
+		r.ChainID, r.From = 1, a
+		return ParseTransaction(r, ParseLimits{MaxCalldataBytes: 64})
+	}
+	tx, err := parse(TransactionRequest{To: b, AuthorizationList: []AuthorizationRequest{{ChainID: "10", Address: b}, {Address: a}, {ChainID: "0x1", Address: b}}})
+	if err != nil || len(tx.Authorizations) != 3 {
+		t.Fatalf("%+v %v", tx, err)
+	}
+	for i, want := range []bool{false, true, true} {
+		if got := tx.Authorizations[i].Applies(1); got != want {
+			t.Errorf("authorization %d applies on network 1: %v", i, got)
+		}
+	}
+	if d, ok := tx.Delegate(); !ok || d.Hex() != b {
+		t.Errorf("the last one that applies counts: %s %v", d.Hex(), ok)
+	}
+	if plain, err := parse(TransactionRequest{To: b}); err != nil || plain.Authorizations != nil {
+		t.Errorf("%+v %v", plain, err)
+	}
+	for name, c := range map[string]struct {
+		req   TransactionRequest
+		field string
+	}{
+		"bad address":    {TransactionRequest{To: b, AuthorizationList: []AuthorizationRequest{{Address: "0x12"}}}, "authorizationList[0].address"},
+		"bad network":    {TransactionRequest{To: b, AuthorizationList: []AuthorizationRequest{{Address: b}, {ChainID: "-1", Address: b}}}, "authorizationList[1].chainId"},
+		"too many":       {TransactionRequest{To: b, AuthorizationList: make([]AuthorizationRequest, MaxAuthorizations+1)}, "authorizationList"},
+		"with a batch":   {TransactionRequest{Calls: []CallRequest{{To: b}, {To: b}}, AuthorizationList: []AuthorizationRequest{{Address: b}}}, "authorizationList"},
+		"for a creation": {TransactionRequest{Data: "0x01", AuthorizationList: []AuthorizationRequest{{Address: b}}}, "authorizationList"},
+	} {
+		_, err := parse(c.req)
+		e, ok := txerrors.As(err)
+		if !ok || len(e.Fields) == 0 || e.Fields[0].Field != c.field {
+			t.Errorf("%s: err = %v", name, err)
+		}
+	}
+}

@@ -1,0 +1,49 @@
+{
+  "name": "scam-gas-burning-airdrop",
+  "description": "An airdropped token whose approve() uses the victim's gas to do work for its maker.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x7777777777777777777777777777777777777777",
+    "value": "0",
+    "data": "0x095ea7b30000000000000000000000007a250d5630b4cf539739df2c5dacb4c659f2488d0000000000000000000000000000000000000000000000000de0b6b3a7640000"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x7777777777777777777777777777777777777777",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc20"
+      ],
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "simulation": {
+    "backend": "fixture",
+    "status": "success",
+    "completeness": "full",
+    "chainId": 1,
+    "blockNumber": 19000000,
+    "gasUsed": 6000000,
+    "durationMs": 0
+  },
+  "expect": {
+    "rules": [
+      "TXS-PATTERN-013"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

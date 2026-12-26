@@ -69,6 +69,8 @@ Transaction input:
 - `data` (0x-hex)
 - `calls`: a batch sent as one request (EIP-5792 `wallet_sendCalls`), each with
   `to`, `value?`, `data?`; replaces `to`, `value`, and `data`
+- `authorizationList`: contracts that would control the sender's account
+  (EIP-7702), each with `address` and `chainId?`
 - `block` (`"latest"`, `"safe"`, `"finalized"`, a number, or a hash)
 
 Quantities accept `bigint`, safe-integer `number`, or decimal / 0x-hex

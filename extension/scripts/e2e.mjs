@@ -343,6 +343,21 @@ async function main() {
   await page.logged(/Batch: rejected \(code 4001\)/);
   await page.noWarning();
 
+  // The whole account handed to a contract, and the wallet's connection
+  // handed to a stranger's server.
+  await page.press("delegate");
+  w = await page.warning();
+  check(w.text.includes("It puts your whole account under the control of 0xCf7E…0Fc9"), "account hand-over: stopped, and the warning names the contract", w.text);
+  await page.click(w.buttons.Reject);
+  await page.logged(/Upgrade: rejected \(code 4001\)/);
+  await page.noWarning();
+  await page.press("network");
+  w = await page.warning();
+  check(w.text.includes("rpc.example.org") && w.text.includes("Ethereum"), "wallet connection: another server for Ethereum is stopped", w.text);
+  await page.click(w.buttons.Reject);
+  await page.logged(/Connection: rejected \(code 4001\)/);
+  await page.noWarning();
+
   // A frame from another site cannot hide its own warning.
   await page.eval(`(() => { const f = document.createElement("iframe"); f.src = ${JSON.stringify(demo("localhost"))}; f.style.cssText = "width:40px;height:40px"; document.body.append(f); })()`);
   const frame = await browser.target("iframe", (u) => u.startsWith("http://localhost:"));

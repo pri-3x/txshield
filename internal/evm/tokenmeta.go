@@ -21,7 +21,8 @@ const MaxSymbolRunes = 16
 //
 // Both values come from the token contract and are display hints only: any
 // contract can claim to be "USDC" with 6 decimals. Callers must label them
-// as unverified and never base a security decision on them. Missing or
+// as unverified and never trust a token because of them. The only decision they
+// may lead to is a warning about a token that imitates another one. Missing or
 // malformed values are returned empty (symbol "", decimals nil); only
 // infrastructure failures are errors.
 func TokenMetadata(ctx context.Context, r interfaces.ChainReader, token common.Address, blk *big.Int) (string, *uint8, error) {

@@ -74,6 +74,14 @@ describe("SecurityReport", () => {
     expect(container.textContent).not.toContain("‮");
   });
 
+  it("shows an account that is handed over as something that can be taken later", () => {
+    const by = "0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B";
+    const finding = { ...fixture.findings[0]!, ruleId: "TXS-APPROVAL-011", title: "Hands your account to a contract", fingerprint: "TXS-APPROVAL-011:x", subjects: [by] };
+    render(<SecurityReport report={{ ...fixture, findings: [finding], approvals: [] }} />);
+    expect(screen.getByText("The whole account")).toBeTruthy();
+    expect(screen.queryByText("Nothing new")).toBeNull();
+  });
+
   it("never claims the transaction is safe", () => {
     const { container } = render(<SecurityReport report={{ ...fixture, findings: [], verdict: "No significant risks detected by enabled checks." }} />);
     const text = container.textContent ?? "";

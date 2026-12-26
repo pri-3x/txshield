@@ -110,7 +110,7 @@ therefore at most `medium`.
 | `setApprovalForAll` to an account without code | APPROVAL-003 high/high/fact (45, floor 60), APPROVAL-004 high/medium/fact (33.75) | 64 high |
 | Reverting swap | SIM-001 low/high/fact = 8 | 8 low |
 
-All 19 scenarios and their expected ranges live in
+All 63 scenarios and their expected ranges live in
 [`tests/fixtures/scenarios`](../tests/fixtures/scenarios) and run in CI.
 
 ## 4. Configuration

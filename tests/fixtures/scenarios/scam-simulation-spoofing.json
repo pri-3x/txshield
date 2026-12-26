@@ -1,0 +1,56 @@
+{
+  "name": "scam-simulation-spoofing",
+  "description": "A claim that takes 10 ETH. The contract hands it back while it is being simulated, and keeps it afterwards. One victim lost 143 ETH.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0xdead000000000000000000000000000000000001",
+    "value": "10000000000000000000",
+    "data": "0x4e71d92d"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0xdead000000000000000000000000000000000001",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "simulation": {
+    "backend": "fixture",
+    "status": "success",
+    "completeness": "full",
+    "chainId": 1,
+    "blockNumber": 19000000,
+    "gasUsed": 100000,
+    "assetTransfers": [
+      {
+        "asset": {
+          "kind": "native"
+        },
+        "from": "0x1111111111111111111111111111111111111111",
+        "to": "0xdead000000000000000000000000000000000001",
+        "amount": "10000000000000000000"
+      },
+      {
+        "asset": {
+          "kind": "native"
+        },
+        "from": "0xdead000000000000000000000000000000000001",
+        "to": "0x1111111111111111111111111111111111111111",
+        "amount": "10000000000000000000"
+      }
+    ],
+    "durationMs": 0
+  },
+  "expect": {
+    "rules": [
+      "TXS-VALUE-007"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

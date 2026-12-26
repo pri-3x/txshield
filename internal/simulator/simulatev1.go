@@ -77,8 +77,9 @@ type simPayload struct {
 }
 
 type simBlock struct {
+	BlockOverrides *blockOverride                     `json:"blockOverrides,omitempty"`
 	StateOverrides map[common.Address]accountOverride `json:"stateOverrides,omitempty"`
-	Calls          []evm.CallArgs                     `json:"calls"`
+	Calls          []feeArgs                          `json:"calls"`
 }
 
 // maxRevertText bounds node-supplied error text copied into results.
@@ -97,25 +98,15 @@ func (s *RPCSimulate) Simulate(ctx context.Context, req interfaces.SimulationReq
 	if err != nil {
 		return nil, err
 	}
-	// When the caller already resolved the block (the analyzer does), its
-	// header (hash, base fee) is fetched alongside the simulation instead of
-	// before it: one round trip less on the critical path.
-	var block models.BlockInfo
-	var blockErr error
-	var wg sync.WaitGroup
-	if req.BlockNumber > 0 {
-		n := req.BlockNumber
-		block.Number = n
-		wg.Add(1)
-		go func() {
-			defer wg.Done()
-			block, blockErr = c.ResolveBlock(ctx, models.BlockRef{Number: &n})
-		}()
-	} else {
-		block, err = c.ResolveBlock(ctx, models.BlockRef{Tag: models.BlockLatest})
-		if err != nil {
-			return nil, err
-		}
+	// The header says what the block looks like to contracts. The analyzer has
+	// just resolved it, so this is normally answered from memory.
+	ref := models.BlockRef{Tag: models.BlockLatest}
+	if n := req.BlockNumber; n > 0 {
+		ref = models.BlockRef{Number: &n}
+	}
+	block, err := c.ResolveBlock(ctx, ref)
+	if err != nil {
+		return nil, err
 	}
 	blockArg := hexutil.EncodeUint64(block.Number)
 	blockBig := new(big.Int).SetUint64(block.Number)
@@ -125,22 +116,22 @@ func (s *RPCSimulate) Simulate(ctx context.Context, req interfaces.SimulationReq
 	// not charged with validation off).
 	var nativeBefore *big.Int
 	var nativeErr error
+	var wg sync.WaitGroup
 	wg.Add(1)
 	go func() {
 		defer wg.Done()
 		nativeBefore, nativeErr = c.BalanceAt(ctx, tx.From, blockBig)
 	}()
 
-	call := evm.ArgsFor(tx)
-	overrides := overridesFor(tx)
-	var blocks []simBlockResult
-	err = c.Call(ctx, &blocks, "eth_simulateV1", simPayload{
-		BlockStateCalls: []simBlock{{StateOverrides: overrides, Calls: []evm.CallArgs{call}}}, TraceTransfers: true,
-	}, blockArg)
-	wg.Wait()
-	if blockErr != nil {
-		return nil, blockErr
+	look := newLifelike(tx, block)
+	r, err := s.run(ctx, c, look, tx, blockArg)
+	if err != nil && look != nil && isRPCError(err) {
+		// The endpoint may not know block overrides, or the sender may be a
+		// contract that refuses the money for the gas.
+		look = nil
+		r, err = s.run(ctx, c, nil, tx, blockArg)
 	}
+	wg.Wait()
 
 	res := &models.SimulationResult{
 		Backend: "rpc-simulate", Status: models.SimSuccess, Completeness: models.CompletenessPartial,
@@ -176,10 +167,6 @@ func (s *RPCSimulate) Simulate(ctx context.Context, req interfaces.SimulationReq
 		}
 		return fb, ferr
 	}
-	if len(blocks) != 1 || len(blocks[0].Calls) != 1 {
-		return nil, txerrors.New(txerrors.KindUnavailable, "bad_simulation_response", "the RPC endpoint returned an unexpected eth_simulateV1 response")
-	}
-	r := blocks[0].Calls[0]
 	res.GasUsed = uint64(r.GasUsed)
 	gas := uint64(r.GasUsed)
 	res.GasEstimate = &gas
@@ -214,11 +201,29 @@ func (s *RPCSimulate) Simulate(ctx context.Context, req interfaces.SimulationReq
 	} else if bc := nativeChange(tx.From, nativeBefore, res.AssetTransfers); bc != nil {
 		res.BalanceChanges = append(res.BalanceChanges, *bc)
 	}
-	tokenChanges, reasons := s.tokenBalanceChanges(ctx, c, call, overrides, blockArg, tx.From, res.AssetTransfers)
+	tokenChanges, reasons := s.tokenBalanceChanges(ctx, c, look, tx, block, res)
 	res.BalanceChanges = append(res.BalanceChanges, tokenChanges...)
 	res.IncompleteReasons = append(res.IncompleteReasons, reasons...)
 	res.DurationMs = time.Since(start).Milliseconds()
 	return res, nil
+}
+
+// run simulates the transaction alone.
+func (s *RPCSimulate) run(ctx context.Context, c *evm.Client, look *lifelike, tx *models.Transaction, blockArg string) (simCallResult, error) {
+	b, at := look.around(tx, nil, nil)
+	var blocks []simBlockResult
+	if err := c.Call(ctx, &blocks, "eth_simulateV1", simPayload{BlockStateCalls: []simBlock{b}, TraceTransfers: true}, blockArg); err != nil {
+		return simCallResult{}, err
+	}
+	if len(blocks) != 1 || len(blocks[0].Calls) != len(b.Calls) {
+		return simCallResult{}, txerrors.New(txerrors.KindUnavailable, "bad_simulation_response", "the RPC endpoint returned an unexpected eth_simulateV1 response")
+	}
+	return blocks[0].Calls[at], nil
+}
+
+func isRPCError(err error) bool {
+	var e *evm.RPCError
+	return errors.As(err, &e)
 }
 
 // isPreExecutionError reports eth_simulateV1's -38xxx codes (invalid nonce,
@@ -262,8 +267,11 @@ func nativeChange(owner common.Address, before *big.Int, transfers []models.Asse
 
 // tokenBalanceChanges reads the owner's balance of every token it sent or
 // received, before and after the transaction, in one extra eth_simulateV1
-// round trip: [balanceOf..., tx, balanceOf...] in the same simulated block.
-func (s *RPCSimulate) tokenBalanceChanges(ctx context.Context, c *evm.Client, call evm.CallArgs, overrides map[common.Address]accountOverride, blockArg string, owner common.Address, transfers []models.AssetTransfer) ([]models.BalanceChange, []string) {
+// round trip: [balanceOf..., tx, balanceOf...] in the same simulated block. A
+// second block in the same round trip sells the tokens that were bought.
+func (s *RPCSimulate) tokenBalanceChanges(ctx context.Context, c *evm.Client, look *lifelike, tx *models.Transaction, block models.BlockInfo, res *models.SimulationResult) ([]models.BalanceChange, []string) {
+	owner, transfers := tx.From, res.AssetTransfers
+	blockArg := hexutil.EncodeUint64(block.Number)
 	type item struct {
 		ref  models.AssetRef
 		data []byte
@@ -311,30 +319,37 @@ func (s *RPCSimulate) tokenBalanceChanges(ctx context.Context, c *evm.Client, ca
 		to := common.HexToAddress(it.ref.Address)
 		return evm.CallArgs{To: &to, Data: it.data, Gas: &gas}
 	}
-	calls := make([]evm.CallArgs, 0, 2*len(items)+1)
+	reads := make([]evm.CallArgs, 0, len(items))
 	for _, it := range items {
-		calls = append(calls, query(it))
+		reads = append(reads, query(it))
 	}
-	calls = append(calls, call)
-	for _, it := range items {
-		calls = append(calls, query(it))
+	b, at := look.around(tx, reads, reads)
+	payload := simPayload{BlockStateCalls: []simBlock{b}}
+	sales := resales(owner, transfers)
+	if len(sales) > 0 {
+		payload.BlockStateCalls = append(payload.BlockStateCalls, resaleBlock(owner, sales, block))
 	}
 	var blocks []simBlockResult
-	if err := c.Call(ctx, &blocks, "eth_simulateV1", simPayload{BlockStateCalls: []simBlock{{StateOverrides: overrides, Calls: calls}}}, blockArg); err != nil {
-		return nil, append(reasons, "token balance diffs unavailable")
+	err := c.Call(ctx, &blocks, "eth_simulateV1", payload, blockArg)
+	if err != nil && len(sales) > 0 && isRPCError(err) { // the balances matter more
+		sales, payload.BlockStateCalls = nil, payload.BlockStateCalls[:1]
+		err = c.Call(ctx, &blocks, "eth_simulateV1", payload, blockArg)
 	}
-	if len(blocks) != 1 || len(blocks[0].Calls) != len(calls) {
+	if err != nil || len(blocks) != len(payload.BlockStateCalls) || len(blocks[0].Calls) != len(b.Calls) {
 		return nil, append(reasons, "token balance diffs unavailable")
 	}
 	rs := blocks[0].Calls
-	if rs[len(items)].Status == 0 {
+	if rs[at].Status == 0 {
 		// The replayed transaction behaved differently (state changed between
 		// round trips); do not report diffs from an inconsistent run.
 		return nil, append(reasons, "token balance diffs unavailable (state changed during simulation)")
 	}
+	if len(sales) > 0 {
+		res.Resales = readResales(owner, sales, blocks[1].Calls)
+	}
 	var out []models.BalanceChange
 	for i, it := range items {
-		b, a := rs[i], rs[len(items)+1+i]
+		b, a := rs[at-len(items)+i], rs[at+1+i]
 		if b.Status == 0 || a.Status == 0 || len(b.ReturnData) < 32 || len(a.ReturnData) < 32 {
 			reasons = append(reasons, "balance of "+it.ref.Address+" unavailable")
 			continue

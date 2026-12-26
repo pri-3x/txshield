@@ -61,6 +61,14 @@ export interface CallInput {
   data?: string;
 }
 
+/** One EIP-7702 authorization. */
+export interface AuthorizationInput {
+  /** The network it is valid on; 0 or missing means every network. */
+  chainId?: Quantity;
+  /** The contract; the zero address ends an earlier authorization. */
+  address: string;
+}
+
 /** Transaction fields accepted by analysis and simulation calls. */
 export interface TransactionInput {
   chainId: number | bigint;
@@ -74,6 +82,11 @@ export interface TransactionInput {
    * `wallet_sendCalls`), up to 100 calls. Replaces `to`, `value` and `data`.
    */
   calls?: CallInput[];
+  /**
+   * EIP-7702: contracts whose code the sender's own account would run from
+   * this transaction on. Leave out authorizations of other accounts.
+   */
+  authorizationList?: AuthorizationInput[];
   gas?: Quantity;
   /** Legacy fee. Mutually exclusive with the EIP-1559 fields. */
   gasPrice?: Quantity;

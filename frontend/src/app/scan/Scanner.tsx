@@ -7,7 +7,7 @@ import { DecodedCallTree } from "@/components/TechnicalDetails";
 import { Icon } from "@/components/icons";
 import { Chevron, Hex, Notice, Section, Sheet, Wrap, btnPrimary, inputClass, linkClass } from "@/components/ui";
 import { formatUnits, nativeSymbol, visible } from "@/lib/format";
-import { parseHandoff, type HandoffCall } from "@/lib/handoff";
+import { parseHandoff, type HandoffAuthorization, type HandoffCall } from "@/lib/handoff";
 import { analyzeAction, decodeAction, lookupAction, signatureAction, type ActionError } from "./actions";
 
 type Mode = "params" | "signature" | "hash" | "calldata";
@@ -117,6 +117,7 @@ export function Scanner({ chains, initialHash, initialChain }: { chains: ChainOp
   const [simulate, setSimulate] = useState(true);
   const [sig, setSig] = useState<SigFields>({ method: "eth_signTypedData_v4", content: "", origin: "" });
   const [batch, setBatch] = useState<HandoffCall[] | null>(null);
+  const [delegates, setDelegates] = useState<HandoffAuthorization[] | null>(null);
   const [handedOver, setHandedOver] = useState(false);
   const [brokenLink, setBrokenLink] = useState(false);
   const [result, setResult] = useState<ScanResult | null>(null);
@@ -177,11 +178,12 @@ export function Scanner({ chains, initialHash, initialChain }: { chains: ChainOp
       setSig({ method, content, origin });
       checkSignature(fd);
     } else {
-      const { chainId, from, to, value, data, gas, calls } = h;
-      fill({ chainId, from, to, value, data, gas, simulate: "on", private: "on", ...(calls && { calls: JSON.stringify(calls) }) });
+      const { chainId, from, to, value, data, gas, calls, authorizationList } = h;
+      fill({ chainId, from, to, value, data, gas, simulate: "on", private: "on", ...(calls && { calls: JSON.stringify(calls) }), ...(authorizationList && { authorizationList: JSON.stringify(authorizationList) }) });
       setMode("params");
       setFields({ ...EMPTY, chainId, from, to, value, data, gas });
       setBatch(calls ?? null);
+      setDelegates(authorizationList ?? null);
       analyze(fd);
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- runs once, for the link that opened the page
@@ -202,6 +204,7 @@ export function Scanner({ chains, initialHash, initialChain }: { chains: ChainOp
     setFields((f) => ({ ...f, ...EMPTY, chainId: f.chainId, from: f.from || EXAMPLE_SENDER, ...ex.fields }));
     setLookup(null);
     setBatch(null);
+    setDelegates(null);
   }
 
   function pickSigExample(i: number) {
@@ -317,6 +320,7 @@ export function Scanner({ chains, initialHash, initialChain }: { chains: ChainOp
                       </div>
                     </>
                   )}
+                  {delegates && <Delegates list={delegates} onClear={() => setDelegates(null)} />}
                   <details className="group/more" open={Boolean(fieldError("gas") || fieldError("block") || fieldError("abi")) || undefined}>
                     <summary className="flex w-fit list-none items-center gap-1.5 text-[15px] font-semibold text-ink [&::-webkit-details-marker]:hidden">
                       <Chevron className="group-open/more:rotate-90" />
@@ -425,6 +429,7 @@ export function Scanner({ chains, initialHash, initialChain }: { chains: ChainOp
                       const t = lk.transaction;
                       setLookup(lk);
                       setBatch(null);
+                      setDelegates(t.authorizationList?.length ? t.authorizationList : null);
                       setFields({ chainId: String(t.chainId), from: t.from, to: t.to ?? "", value: t.value ?? "0", data: t.data ?? "", gas: t.gas ?? "", block: t.block ?? "" });
                       setMode("params");
                     });
@@ -645,6 +650,29 @@ function ExampleSelect({ labels, onPick }: { labels: string[]; onPick: (i: numbe
         ))}
       </select>
     </label>
+  );
+}
+
+/** The part of an EIP-7702 transaction that no other field shows. */
+function Delegates({ list, onClear }: { list: HandoffAuthorization[]; onClear: () => void }) {
+  return (
+    <div>
+      <input type="hidden" name="authorizationList" value={JSON.stringify(list)} />
+      <div className="mb-1.5 flex flex-wrap items-baseline justify-between gap-x-6 gap-y-1">
+        <p className="text-[15px] font-semibold text-ink">Also hands the account to a contract (EIP-7702)</p>
+        <button type="button" onClick={onClear} className={`text-[15px] ${linkClass}`}>
+          Check without it
+        </button>
+      </div>
+      <ul className="well divide-y divide-line rounded-xl border border-line text-[15px]">
+        {list.map((a, i) => (
+          <li key={i} className="px-4 py-3">
+            <Hex value={visible(a.address, 60)} />
+            {(!a.chainId || a.chainId === "0") && <span className="text-ink-3"> on every network</span>}
+          </li>
+        ))}
+      </ul>
+    </div>
   );
 }
 

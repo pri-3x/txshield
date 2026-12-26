@@ -50,10 +50,12 @@ var raw = map[string]Contract{
 	"0x66a9893cC07D91D95644AEDD05D03f95e1dBA8Af": {Name: "Uniswap", Spender: true},
 	"0xC36442b4a4522E871399CD717aBDD847Ab11FE88": {Name: "Uniswap", Spender: true},
 	"0xbD216513d74C8cf14cf4747E6AaA6420FF64ee9e": {Name: "Uniswap", Spender: true},
-	// UniswapX takes tokens by a signed order whose terms TxShield does
-	// not read, so it is only named, not trusted with a permission.
+	// UniswapX and CoW Swap take tokens by signed orders, and not every kind
+	// of order can be read, so they are only named, not trusted with a
+	// permission.
 	"0x6000da47483062A0D734Ba3dc7576Ce6A0B645C4": {Name: "UniswapX"},
 	"0x00000011F84B9aa48e5f8aA8B9897600006289Be": {Name: "UniswapX"},
+	"0x9008D19f58AAbD9eD0D60971565AA8510560ab41": {Name: "CoW Swap"},
 	// The same goes for signed orders at 1inch and the old 0x contract.
 	"0x1111111254EEB25477B68fb85Ed929f73A960582": {Name: "1inch"},
 	"0x111111125421cA6dc452d289314280a0f8842A65": {Name: "1inch"},
@@ -102,6 +104,109 @@ var raw = map[string]Contract{
 	"0x5c7BCd6E7De5423a257D81B442095A1a6ced35C5": {Name: "Across", Spender: true},
 	"0xeF4fB24aD0916217251F553c0596F8Edc630EB66": {Name: "deBridge", Spender: true},
 	"0x0439e60F02a8900a951603950d8D4527f400C3f1": {Name: "MetaMask's bridge", Spender: true},
+}
+
+// Delegates are the contracts that wallets themselves let accounts run
+// (EIP-7702). Each was compared with its published source code on 2026-12-26.
+var delegates = named(map[string]string{
+	"0x63c0c19a282a1B52b07dD5a65b58948A07DAE32B": "MetaMask",
+	"0xD2e28229F6f2c235e57De2EbC727025A1D0530FB": "Trust Wallet",
+	"0x5A7FC11397E9a8AD41BF10bf13F22B0a63f96f6d": "Ambire",
+	"0x000000009B1D0aF20D8C6d0A44e162d11F9b8f00": "Uniswap Wallet",
+	"0x69007702764179f14F51cdce752f4f775d74E139": "Alchemy",
+	"0x7702cb554e6bFb442cb743A7dF23154544a7176C": "Coinbase",
+	"0x4Cd241E8d1510e30b2076397afc7508Ae59C66c9": "the Ethereum Foundation's sample account",
+})
+
+// sweepers are contracts that thieves let stolen accounts run: whatever
+// arrives there is sent on to them. They are named in "EIP-7702 Phishing
+// Attack" (arXiv 2512.12174). On 2026-12-26 all of them had code on Ethereum,
+// accounts were still being switched to one of them, and two passed on a
+// simulated payment to an account that runs them.
+var sweepers = named(map[string]string{
+	"0x072c2673AdE3632594337A98A473D32a17505fDB": "", "0x3C3d718877a7d95857e1ae74B3963bdDefb81931": "",
+	"0xb59f313dCf8C8107AdFfEAbD0c041C896C64dfCA": "", "0x84D05511614272694D3a9cebE896514DBDE51F40": "",
+	"0x0E04736A85433445EF602D07946671685eC94647": "", "0x8eAc07Ec5c61138C5472616E39CCb176CA068C25": "",
+	"0x08f5e230d412F0cd475B03b9Acb51d1562f730F9": "",
+})
+
+// forwarders carry out any call for anyone, so a permission for one of them is
+// a permission for everybody.
+var forwarders = named(map[string]string{
+	"0xcA11bde05977b3631167028862bE2a173976CA11": "Multicall3",
+	"0x5BA1e12693Dc8F9c48aAD8770482f4739bEeD696": "Multicall2",
+	"0xeefBa1e63905eF1D7ACbA5a8513c70307C1cE441": "Multicall",
+})
+
+// tokens are the tokens that are worth imitating, by the name in their
+// contract.
+var tokens = map[uint64]map[string]common.Address{ethereum: {
+	"USDT":   common.HexToAddress("0xdAC17F958D2ee523a2206206994597C13D831ec7"),
+	"USDC":   common.HexToAddress("0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"),
+	"DAI":    common.HexToAddress("0x6B175474E89094C44Da98b954EedeAC495271d0F"),
+	"USDS":   common.HexToAddress("0xdC035D45d973E3EC169d2276DDab16f1e407384F"),
+	"USDE":   common.HexToAddress("0x4c9EDD5852cd905f086C759E8383e09bff1E68B3"),
+	"PYUSD":  common.HexToAddress("0x6c3ea9036406852006290770BEdFcAbA0e23A0e8"),
+	"GHO":    common.HexToAddress("0x40D16FC0246aD3160Ccc09B8D0D3A2cD28aE6C2f"),
+	"WETH":   common.HexToAddress("0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2"),
+	"STETH":  common.HexToAddress("0xae7ab96520DE3A18E5e111B5EaAb095312D7fE84"),
+	"WSTETH": common.HexToAddress("0x7f39C581F595B53c5cb19bD0b3f8dA6c935E2Ca0"),
+	"WBTC":   common.HexToAddress("0x2260FAC5E5542a773Aa44fBCfeDf7C193bc2C599"),
+	"CBBTC":  common.HexToAddress("0xcbB7C0000aB88B473b1f5aFd9ef808440eed33Bf"),
+	"LINK":   common.HexToAddress("0x514910771AF9Ca656af840dff83E8264EcF986CA"),
+	"UNI":    common.HexToAddress("0x1f9840a85d5aF5bf1D1762F925BDADdC4201F984"),
+	"ETH":    {}, // the network's own currency is not a token
+}}
+
+func named(in map[string]string) map[common.Address]string {
+	out := make(map[common.Address]string, len(in))
+	for a, n := range in {
+		out[common.HexToAddress(a)] = n
+	}
+	return out
+}
+
+// Delegate returns whose wallet lets accounts run the contract at addr, or "".
+func Delegate(addr common.Address) string { return delegates[addr] }
+
+// Sweeper reports whether addr is code that empties the accounts that run it.
+func Sweeper(addr common.Address) bool { _, ok := sweepers[addr]; return ok }
+
+// Forwarder returns the name of the contract at addr if it carries out any
+// call for anyone, or "". These have the same address on every network.
+func Forwarder(addr common.Address) string { return forwarders[addr] }
+
+// Token returns the contract of the token that a name stands for. ok is false
+// for names that are not worth imitating, and on networks without a list. The
+// zero address stands for the network's own currency.
+func Token(chainID uint64, name string) (addr common.Address, ok bool) {
+	addr, ok = tokens[chainID][name]
+	return addr, ok
+}
+
+// IsToken reports whether addr is one of the tokens that Token knows.
+func IsToken(chainID uint64, addr common.Address) bool {
+	for _, a := range tokens[chainID] {
+		if a == addr && a != (common.Address{}) {
+			return true
+		}
+	}
+	return false
+}
+
+// Each calls fn for every contract on the lists of a network.
+func Each(chainID uint64, fn func(addr common.Address, name string)) {
+	for a, c := range contracts[chainID] {
+		fn(a, c.Name)
+	}
+	for name, a := range tokens[chainID] {
+		if a != (common.Address{}) {
+			fn(a, "the "+name+" token")
+		}
+	}
+	for a, name := range forwarders {
+		fn(a, name)
+	}
 }
 
 func byAddress(in map[string]Contract) map[common.Address]Contract {

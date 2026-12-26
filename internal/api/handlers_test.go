@@ -354,6 +354,54 @@ func TestTransactionEndpointValidation(t *testing.T) {
 	}
 }
 
+// Looking up an EIP-7702 transaction must not lose who would control the
+// account, and must not blame the sender for what others signed.
+func TestTransactionLookupKeepsOwnAuthorizations(t *testing.T) {
+	const (
+		// Signed by 0x91ae…49B0 in Ethereum transaction 0x2f8ab3c2…abfe3.
+		auth = `{"chainId":"0x1","address":"0xb94b392b61c16ddb7118849d4970570c07f75dd1","nonce":"0x0","yParity":"0x1","r":"0xe048f3acb7fa2b31ee3675377104428070bc664e484cffeedce01f10621c8c5e","s":"0x3757ab188acbb1cb095fa23df610b20cf9284f046946ceb916cf84ec8bb9a38d"}`
+		own  = "0x91aeb04E3c3868DA2285C4E7386d75AbE38949B0"
+	)
+	from := own
+	node := httptest.NewServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		var req struct {
+			ID     json.RawMessage `json:"id"`
+			Method string          `json:"method"`
+		}
+		_ = json.NewDecoder(r.Body).Decode(&req)
+		result := `"0x1"`
+		if req.Method == "eth_getTransactionByHash" {
+			result = `{"type":"0x4","from":"` + from + `","to":"` + usdc + `","value":"0x0","input":"0x","gas":"0x186a0","blockNumber":"0x10","authorizationList":[` + auth + `]}`
+		}
+		_, _ = io.WriteString(w, `{"jsonrpc":"2.0","id":`+string(req.ID)+`,"result":`+result+`}`)
+	}))
+	defer node.Close()
+	s := engineServer(t, nil, func(_ *config.Config, e *Engine) {
+		e.Chains = evm.NewRegistry(map[uint64]string{1: node.URL}, evm.Options{})
+	})
+	look := func() TransactionLookup {
+		t.Helper()
+		rr := do(t, s, "GET", "/api/v1/transactions/0x"+strings.Repeat("ab", 32)+"?chainId=1", nil, nil)
+		if rr.Code != 200 {
+			t.Fatalf("%d %s", rr.Code, rr.Body)
+		}
+		var out TransactionLookup
+		if err := json.Unmarshal(rr.Body.Bytes(), &out); err != nil {
+			t.Fatal(err)
+		}
+		return out
+	}
+	out := look()
+	if l := out.Transaction.AuthorizationList; len(l) != 1 || !strings.EqualFold(l[0].Address, "0xb94b392b61c16ddb7118849d4970570c07f75dd1") {
+		t.Errorf("own authorization: %+v", l)
+	}
+	from = sender // the same authorization, sent by someone else
+	out = look()
+	if l := out.Transaction.AuthorizationList; len(l) != 0 || !strings.Contains(strings.Join(out.Notes, " "), "1 EIP-7702 authorization(s) of other accounts") {
+		t.Errorf("authorization of someone else: %+v, notes %q", l, out.Notes)
+	}
+}
+
 // One approvals request must not fan out into an unbounded number of
 // upstream RPC reads (nested multicalls can carry hundreds of approvals).
 func TestApprovalsCapsCurrentStateReads(t *testing.T) {

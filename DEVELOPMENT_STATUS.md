@@ -1,6 +1,6 @@
 # Development Status
 
-Last updated: 2026-12-25. Engine phases 1-8 are complete, and so are product phases 1 (private, fast API for the browser extension) and 2 (signatures, batches, outside data sources). Nothing has been published. Older sections below describe the state at their own date; what is still open is under *Open items*, directly after this section.
+Last updated: 2026-12-26. Engine phases 1-8 are complete, and so are product phases 1 (private, fast API for the browser extension) and 2 (signatures, batches, outside data sources). Nothing has been published. Older sections below describe the state at their own date; what is still open is under *Open items*, directly after this section.
 
 ## Product Phase 2: signatures, batches, outside data (2026-12-22)
 
@@ -25,6 +25,7 @@ Last updated: 2026-12-25. Engine phases 1-8 are complete, and so are product pha
 | Test round (2026-12-25): permissions for the whole balance (`TXS-APPROVAL-008`), a built-in list of well-known applications, CoW Swap orders, `increaseApproval`, colons in EIP-712 type names (Hyperliquid) | `internal/security/{known,approvals,rules,signature}/`, `internal/analyzer/gather.go`, `internal/evm/tokenmeta.go` | unit; live on Ethereum: whole-balance permit and approval 11 and 7 -> 31 and 28; Hyperliquid 60 -> 15, Aave withdraw 36 -> 0, Aave repay -> 6, Relay 42 -> 6, a Uniswap v4 sale 36 -> 0 |
 | Extension (2026-12-25): the warning is a modal dialog in the top layer that a page cannot cover, restyle, rewrite or click; one question at a time; the notice says what leaves the wallet; the popup finds pages that are not protected yet | `extension/src/{content,lib,popup}.js` | unit; end-to-end checks with hostile pages in a real browser |
 | Missed scams (2026-12-25): whole-balance sends, unfair trades and orders at market prices (`TXS-VALUE-006`, `TXS-SIGN-010`), permissions to act for an account (`TXS-APPROVAL-009`), orders of 1inch, 0x and Blur, relayed calls | `internal/evm/prices.go`, `internal/security/{approvals,rules,signature}/`, `internal/analyzer/` | unit; type hashes compared with the deployed contracts; live on Ethereum: 128 test requests, passing without a warning 59 -> 17, of which about 7 could cost money and the rest are ordinary or harmless; false alarms: none in 61 real swaps and 49 real 1inch orders, 3 in 5,725 real NFT sales are below the price line |
+| Scams in use today (2026-12-26): research, a replay of 25 current scams, 11 new rules (53 in all), EIP-7702 through API, SDK, extension and dashboard, simulations that contracts cannot easily tell from real blocks, resale test for bought tokens ([docs/scams.md](docs/scams.md)) | `internal/security/`, `internal/evm/{history,authority}.go`, `internal/simulator/lifelike.go`, `internal/analyzer/history.go`, `tests/fixtures/gen/scams.go` | unit; 63 scenarios, each scam next to the honest request it imitates; end to end in a real browser; live on Ethereum against real payments, swaps and orders |
 | Privacy fix: the sender could be stored as the target of a transaction to oneself | `internal/storage/analyses.go` | integration |
 
 Test results (local, 2026-12-23, Go 1.26.2, Node 22, Anvil 1.8.5, Postgres 15, Redis):
@@ -53,8 +54,7 @@ color contrast (WCAG AA needs 4.5:1)          lowest 5.1:1, measured 2026-12-23
 | Not published: GitHub release, container images, npm, Chrome Web Store | Accounts and approval |
 
 Deliberately not done: a public 4-byte signature database (guesses would look
-like facts), decoding of DEX aggregator routes, address-poisoning detection,
-a separate Go SDK.
+like facts), decoding of DEX aggregator routes, a separate Go SDK.
 
 ## Product Phase 1: private, fast API for the extension (local, Sepolia)
 
