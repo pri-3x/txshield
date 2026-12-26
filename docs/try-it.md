@@ -23,7 +23,7 @@ and cannot send or sign anything.
 ## Install (2 minutes)
 
 1. Download
-   **[txshield-extension.zip](https://github.com/pri-3x/txshield/releases/download/extension-v0.2.0/txshield-extension.zip)**.
+   **[txshield-extension.zip](https://github.com/pri-3x/txshield/releases/download/extension-v0.3.0/txshield-extension.zip)**.
 2. Unzip it, and keep the folder somewhere it can stay. The browser loads
    TxShield from it, so deleting the folder removes TxShield.
 3. Open `chrome://extensions` in a new tab (Edge: `edge://extensions`, Brave:
