@@ -173,6 +173,12 @@
           "abi": {
             "description": "arbitrary JSON"
           },
+          "authorizationList": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorizationRequest"
+            },
+            "type": "array"
+          },
           "block": {
             "type": "string"
           },
@@ -584,6 +590,22 @@
           "asset",
           "from",
           "to"
+        ],
+        "type": "object"
+      },
+      "AuthorizationRequest": {
+        "properties": {
+          "address": {
+            "type": "string"
+          },
+          "chainId": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address"
         ],
         "type": "object"
       },
@@ -1717,6 +1739,12 @@
       },
       "SimulateRequest": {
         "properties": {
+          "authorizationList": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorizationRequest"
+            },
+            "type": "array"
+          },
           "block": {
             "type": "string"
           },
@@ -1840,6 +1868,12 @@
             },
             "type": "array"
           },
+          "resales": {
+            "items": {
+              "$ref": "#/components/schemas/TokenResale"
+            },
+            "type": "array"
+          },
           "returnData": {
             "type": "string"
           },
@@ -1867,6 +1901,37 @@
           "durationMs",
           "gasUsed",
           "status"
+        ],
+        "type": "object"
+      },
+      "TokenResale": {
+        "properties": {
+          "amount": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          },
+          "arrived": {
+            "description": "integer as a decimal string (inputs also accept JSON numbers and 0x-hex strings)",
+            "pattern": "^-?[0-9]+$",
+            "type": "string"
+          },
+          "refused": {
+            "type": "boolean"
+          },
+          "to": {
+            "type": "string"
+          },
+          "token": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "amount",
+          "arrived",
+          "refused",
+          "to",
+          "token"
         ],
         "type": "object"
       },
@@ -1901,6 +1966,12 @@
       },
       "TransactionRequest": {
         "properties": {
+          "authorizationList": {
+            "items": {
+              "$ref": "#/components/schemas/AuthorizationRequest"
+            },
+            "type": "array"
+          },
           "block": {
             "type": "string"
           },

@@ -82,6 +82,9 @@ type TransactionLookup struct {
 
 var txHashRe = regexp.MustCompile(`^0x[0-9a-fA-F]{64}$`)
 
+// setCodeTxType is the type of transactions with EIP-7702 authorizations.
+const setCodeTxType = 4
+
 type rpcTx struct {
 	From                 common.Address  `json:"from"`
 	To                   *common.Address `json:"to"`
@@ -93,6 +96,8 @@ type rpcTx struct {
 	MaxPriorityFeePerGas *hexutil.Big    `json:"maxPriorityFeePerGas"`
 	BlockNumber          *hexutil.Uint64 `json:"blockNumber"`
 	Type                 hexutil.Uint64  `json:"type"`
+
+	AuthorizationList []evm.SignedAuthorization `json:"authorizationList"`
 }
 
 // handleTransaction serves GET /api/v1/transactions/{hash}?chainId=: fetches
@@ -160,8 +165,19 @@ func (s *Server) handleTransaction(w http.ResponseWriter, r *http.Request) {
 	} else {
 		out.Notes = append(out.Notes, "Pending transaction: analysis uses the latest block.")
 	}
-	if t.Type > 2 {
-		out.Notes = append(out.Notes, "Transaction type "+uint64Str(uint64(t.Type))+" (e.g. blob or EIP-7702 authorization) is analyzed as a plain call; type-specific fields are ignored.")
+	others := 0
+	for _, a := range t.AuthorizationList {
+		if who, err := a.Authority(); err != nil || who != t.From || req.To == "" || len(req.AuthorizationList) == models.MaxAuthorizations {
+			others++
+			continue
+		}
+		req.AuthorizationList = append(req.AuthorizationList, models.AuthorizationRequest{ChainID: models.QuantityFromBig((*big.Int)(a.ChainID)), Address: a.Address.Hex()})
+	}
+	if others > 0 {
+		out.Notes = append(out.Notes, uint64Str(uint64(others))+" EIP-7702 authorization(s) of other accounts are not part of the analysis.") //nolint:gosec // a count
+	}
+	if t.Type > 2 && t.Type != setCodeTxType {
+		out.Notes = append(out.Notes, "Transaction type "+uint64Str(uint64(t.Type))+" (e.g. blob) is analyzed as a plain call; type-specific fields are ignored.")
 	}
 	out.Transaction = req
 	writeJSON(w, http.StatusOK, out)

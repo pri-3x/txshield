@@ -194,6 +194,15 @@ type TransactionRequest struct {
 	// Calls is a batch the wallet would send as one request (EIP-5792
 	// wallet_sendCalls). It replaces to, value, and data.
 	Calls []CallRequest `json:"calls,omitempty"`
+	// AuthorizationList names contracts whose code the sender's account
+	// would run from now on (EIP-7702).
+	AuthorizationList []AuthorizationRequest `json:"authorizationList,omitempty"`
+}
+
+// AuthorizationRequest is one EIP-7702 authorization of the sender.
+type AuthorizationRequest struct {
+	ChainID Quantity `json:"chainId,omitempty"` // 0 or empty = every network
+	Address string   `json:"address"`           // the zero address ends an earlier authorization
 }
 
 // CallRequest is one call of a batch.
@@ -212,6 +221,9 @@ type Call struct {
 
 // MaxBatchCalls bounds the number of calls in a batch.
 const MaxBatchCalls = 100
+
+// MaxAuthorizations bounds the number of EIP-7702 authorizations.
+const MaxAuthorizations = 16
 
 // FeeModel describes which fee fields a transaction uses.
 type FeeModel string
@@ -239,6 +251,31 @@ type Transaction struct {
 	// smart accounts run batches, so every other part of TxShield can treat
 	// a batch like any call that contains further calls.
 	Calls []Call
+	// Authorizations are the sender's EIP-7702 authorizations.
+	Authorizations []Authorization
+}
+
+// Authorization lets the code of Delegate run as the sender's account.
+type Authorization struct {
+	ChainID  *big.Int // 0 = every network
+	Delegate common.Address
+}
+
+// Applies reports whether the authorization is valid on a network.
+func (a Authorization) Applies(chainID uint64) bool {
+	return a.ChainID.Sign() == 0 || a.ChainID.IsUint64() && a.ChainID.Uint64() == chainID
+}
+
+// Delegate returns the contract whose code the sender's account runs once the
+// transaction's authorizations are in force. ok is false when they change
+// nothing on this network.
+func (t *Transaction) Delegate() (delegate common.Address, ok bool) {
+	for _, a := range t.Authorizations { // the last one counts
+		if a.Applies(t.ChainID) {
+			delegate, ok = a.Delegate, true
+		}
+	}
+	return delegate, ok
 }
 
 // IsBatch reports whether the transaction is a wallet batch.
@@ -380,6 +417,8 @@ func ParseTransaction(r TransactionRequest, lim ParseLimits) (*Transaction, erro
 		bad("maxPriorityFeePerGas", "must not exceed maxFeePerGas")
 	}
 
+	t.Authorizations = parseAuthorizations(r, bad)
+
 	if br, err := ParseBlockRef(r.Block); err != nil {
 		bad("block", "%v", err)
 	} else {
@@ -390,6 +429,39 @@ func ParseTransaction(r TransactionRequest, lim ParseLimits) (*Transaction, erro
 		return nil, txerrors.Invalid(errs...)
 	}
 	return t, nil
+}
+
+func parseAuthorizations(r TransactionRequest, bad func(field, format string, args ...any)) []Authorization {
+	if len(r.AuthorizationList) == 0 {
+		return nil
+	}
+	if len(r.AuthorizationList) > MaxAuthorizations {
+		bad("authorizationList", "must not contain more than %d authorizations", MaxAuthorizations)
+		return nil
+	}
+	if len(r.Calls) > 0 {
+		bad("authorizationList", "cannot be combined with calls")
+	}
+	if strings.TrimSpace(r.To) == "" {
+		bad("authorizationList", "needs a transaction with a recipient")
+	}
+	out := make([]Authorization, 0, len(r.AuthorizationList))
+	for i, a := range r.AuthorizationList {
+		one := Authorization{ChainID: new(big.Int)}
+		var err error
+		if a.ChainID != "" {
+			if one.ChainID, err = ParseUint256(string(a.ChainID)); err != nil {
+				bad(fmt.Sprintf("authorizationList[%d].chainId", i), "%v", err)
+				continue
+			}
+		}
+		if one.Delegate, err = ParseAddress(a.Address); err != nil {
+			bad(fmt.Sprintf("authorizationList[%d].address", i), "%v", err)
+			continue
+		}
+		out = append(out, one)
+	}
+	return out
 }
 
 func parseData(s string, maxBytes int) ([]byte, error) {
@@ -484,4 +556,8 @@ type BlockInfo struct {
 	Timestamp uint64 `json:"timestamp"`
 	BaseFee   string `json:"baseFee,omitempty"` // wei, decimal; empty before EIP-1559
 	GasLimit  uint64 `json:"gasLimit"`
+	// Miner and Random are what contracts see as block.coinbase and
+	// block.prevrandao. Only simulations use them.
+	Miner  common.Address `json:"-"`
+	Random common.Hash    `json:"-"`
 }

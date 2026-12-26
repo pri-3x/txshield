@@ -43,7 +43,7 @@ func Rules(cfg Config) []interfaces.Rule {
 	return []interfaces.Rule{
 		unlimitedRule{}, largeRule{cfg.LargeAllowance}, operatorRule{}, eoaSpenderRule{},
 		flaggedSpenderRule{}, unknownSpenderRule{}, longExpiryRule{cfg.LongExpiry},
-		wholeBalanceRule{cfg.LargeAllowance}, controlRule{},
+		wholeBalanceRule{cfg.LargeAllowance}, controlRule{}, publicSpenderRule{}, delegationRule{},
 	}
 }
 

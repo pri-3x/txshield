@@ -1,0 +1,56 @@
+{
+  "name": "scam-fake-trading-bot",
+  "description": "start() of a trading bot from a video tutorial. The money that the victim paid into it goes to the author.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x7777777777777777777777777777777777777777",
+    "value": "0",
+    "data": "0xbe9a6555"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x7777777777777777777777777777777777777777",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x9999999999999999999999999999999999999999",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "simulation": {
+    "backend": "fixture",
+    "status": "success",
+    "completeness": "full",
+    "chainId": 1,
+    "blockNumber": 19000000,
+    "gasUsed": 100000,
+    "assetTransfers": [
+      {
+        "asset": {
+          "kind": "native"
+        },
+        "from": "0x7777777777777777777777777777777777777777",
+        "to": "0x9999999999999999999999999999999999999999",
+        "amount": "2000000000000000000"
+      }
+    ],
+    "durationMs": 0
+  },
+  "expect": {
+    "rules": [
+      "TXS-VALUE-003"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

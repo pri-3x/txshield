@@ -119,6 +119,12 @@ describe("batches", () => {
     expect(fields([{ to: TO }], { to: TO })).toEqual(["calls"]);
     expect(fields("x")).toEqual(["calls"]);
     expect(fields(Array(101).fill({ to: TO }))).toEqual(["calls"]);
+    const auth = (authorizationList: unknown, extra = {}) => fields(undefined, { to: TO, authorizationList, ...extra });
+    expect(auth([{ address: "nope", chainId: -1 }])).toEqual(["authorizationList[0].address", "authorizationList[0].chainId"]);
+    expect(auth(Array(17).fill({ address: TO }))).toEqual(["authorizationList"]);
+    expect(auth([{ address: TO }], { to: undefined, data: "0x6080" })).toEqual(["authorizationList"]);
+    expect(toWireTransaction({ chainId: 1, from: FROM, to: TO, authorizationList: [{ chainId: 1n, address: TO }, { address: FROM }] }).authorizationList).toEqual([{ address: TO, chainId: "1" }, { address: FROM }]);
+    expect(toWireTransaction({ chainId: 1, from: FROM, to: TO, authorizationList: [] })).not.toHaveProperty("authorizationList");
     expect(fields([])).toEqual(["to"]);
   });
 });

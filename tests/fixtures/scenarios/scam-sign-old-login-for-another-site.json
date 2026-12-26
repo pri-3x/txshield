@@ -1,0 +1,19 @@
+{
+  "name": "scam-sign-old-login-for-another-site",
+  "description": "OpenSea's own sign-in text, asked for by another site.",
+  "kind": "malicious",
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "personal_sign",
+    "message": "Welcome to OpenSea!\n\nClick to sign in and accept the OpenSea Terms of Service: https://opensea.io/tos\n\nThis request will not trigger a blockchain transaction or cost any gas fees.",
+    "origin": "https://free-mint.example"
+  },
+  "expect": {
+    "rules": [
+      "TXS-SIGN-006"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

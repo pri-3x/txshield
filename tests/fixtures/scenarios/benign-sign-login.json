@@ -1,0 +1,20 @@
+{
+  "name": "benign-sign-login",
+  "description": "The same text on opensea.io.",
+  "kind": "benign",
+  "falsePositiveCase": true,
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "personal_sign",
+    "message": "Welcome to OpenSea!\n\nClick to sign in and accept the OpenSea Terms of Service: https://opensea.io/tos\n\nThis request will not trigger a blockchain transaction or cost any gas fees.",
+    "origin": "https://opensea.io"
+  },
+  "expect": {
+    "absentRules": [
+      "TXS-SIGN-006"
+    ],
+    "minScore": 0,
+    "maxScore": 19
+  }
+}

@@ -29,6 +29,10 @@
           log(`mock wallet: batch of ${params[0].calls.length} calls approved (not sent)`);
           return { id: "0x1" };
         }
+        if (method === "wallet_addEthereumChain" || params?.[0]?.authorizationList) {
+          log(`mock wallet: ${method} approved (nothing is changed)`);
+          return method === "eth_sendTransaction" ? "0x" + "22".repeat(32) : null;
+        }
         const res = await fetch(RPC, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ jsonrpc: "2.0", id: ++id, method, params: params || [] }) });
         const body = await res.json();
         if (body.error) {
@@ -93,6 +97,9 @@
   on("batch", () =>
     ask("Batch", "wallet_sendCalls", (from) => [{ version: "2.0.0", chainId: "0x7a69", from, atomicRequired: true, calls: [{ to: FRIEND, value: "0x2386f26fc10000" }, { to: TUSD, data: APPROVE_DEAD }] }]),
   );
+
+  on("delegate", () => ask("Upgrade", "eth_sendTransaction", (from) => [{ from, to: from, value: "0x0", data: "0x", authorizationList: [{ chainId: "0x7a69", address: DRAINER }] }]));
+  on("network", () => ask("Connection", "wallet_addEthereumChain", () => [{ chainId: "0x1", chainName: "Ethereum", rpcUrls: ["https://rpc.example.org"], nativeCurrency: { name: "Ether", symbol: "ETH", decimals: 18 } }]));
 
   document.getElementById("claim").addEventListener("click", () => send("Claim", { to: DRAINER, value: "0x2386f26fc10000", data: "0x4e71d92d" }));
   document.getElementById("send").addEventListener("click", () => send("Send", { to: FRIEND, value: "0x2386f26fc10000" }));

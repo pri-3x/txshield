@@ -1,0 +1,117 @@
+{
+  "name": "scam-honeypot-token",
+  "description": "A token that everybody can buy and only its maker can sell.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
+    "value": "1000000000000000000",
+    "data": "0x7ff36ab500000000000000000000000000000000000000000000000000000000000013240000000000000000000000000000000000000000000000000000000000000080000000000000000000000000111111111111111111111111111111111111111100000000000000000000000000000000000000000000000000000000713fb3000000000000000000000000000000000000000000000000000000000000000002000000000000000000000000c02aaa39b223fe8d0a0e5c4f27ead9083c756cc20000000000000000000000007777777777777777777777777777777777777777"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x7a250d5630B4cF539739dF2C5dAcb4c659F2488D",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x7777777777777777777777777777777777777777",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc20"
+      ],
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc20"
+      ],
+      "atBlock": 19000000
+    }
+  ],
+  "simulation": {
+    "backend": "fixture",
+    "status": "success",
+    "completeness": "full",
+    "chainId": 1,
+    "blockNumber": 19000000,
+    "gasUsed": 100000,
+    "balanceChanges": [
+      {
+        "owner": "0x1111111111111111111111111111111111111111",
+        "asset": {
+          "kind": "native"
+        },
+        "before": "5000000000000000000",
+        "after": "4000000000000000000",
+        "delta": "-1000000000000000000"
+      },
+      {
+        "owner": "0x1111111111111111111111111111111111111111",
+        "asset": {
+          "kind": "erc20",
+          "address": "0x7777777777777777777777777777777777777777"
+        },
+        "before": "0",
+        "after": "5000",
+        "delta": "5000"
+      }
+    ],
+    "assetTransfers": [
+      {
+        "asset": {
+          "kind": "native"
+        },
+        "from": "0x1111111111111111111111111111111111111111",
+        "to": "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640",
+        "amount": "1000000000000000000"
+      },
+      {
+        "asset": {
+          "kind": "erc20",
+          "address": "0x7777777777777777777777777777777777777777"
+        },
+        "from": "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640",
+        "to": "0x1111111111111111111111111111111111111111",
+        "amount": "5000"
+      }
+    ],
+    "resales": [
+      {
+        "token": "0x7777777777777777777777777777777777777777",
+        "to": "0x88e6A0c2dDD26FEEb64F039a2c41296FcB3f5640",
+        "amount": "5000",
+        "arrived": "0",
+        "refused": true
+      }
+    ],
+    "durationMs": 0
+  },
+  "expect": {
+    "rules": [
+      "TXS-VALUE-008"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

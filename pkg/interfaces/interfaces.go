@@ -34,6 +34,12 @@ type Decoder interface {
 	Decode(ctx context.Context, tx *models.Transaction, opts DecodeOptions) (*models.DecodedCall, error)
 }
 
+// PaymentHistory is implemented by chain readers that can tell whom an account
+// paid.
+type PaymentHistory interface {
+	PaidBefore(ctx context.Context, owner common.Address, tokens []common.Address, block uint64) (map[common.Address]bool, error)
+}
+
 // ChainReader is the read-only subset of JSON-RPC that analysis needs.
 // Implementations must never expose transaction-sending methods.
 type ChainReader interface {
@@ -162,6 +168,12 @@ type AnalysisContext struct {
 	// Prices holds market prices of the tokens that change hands, where a
 	// market with enough money in it exists.
 	Prices map[common.Address]TokenPrice
+	// Paid holds the addresses that the sender sent tokens to in the last
+	// days. It is read only for plain payments, and nil when it could not be.
+	Paid map[common.Address]bool
+	// TokenSymbol holds what the tokens that change hands call themselves.
+	// Anyone can give a token any name.
+	TokenSymbol map[common.Address]string
 	// Signature is set only when a signing request is analyzed. Tx then
 	// carries just the chain, the signer, and the verifying contract, and
 	// Decoded carries the message fields as parameters.
@@ -197,6 +209,23 @@ type SignatureFacts struct {
 	// Control is set when the message lets someone act for the signer in an
 	// application.
 	Control *Control
+	// Sites are the web addresses that a sign-in message is for, when it is not
+	// written in the standard way.
+	Sites []string
+	// Actions are what the message does at an exchange that keeps its own
+	// books.
+	Actions []AppAction
+}
+
+// AppAction is something that a message does at another application.
+type AppAction struct {
+	App string
+	// Sites are the application's own web addresses.
+	Sites    []string
+	Severity models.Severity
+	// Text says what happens, as an instruction ("Send 5 USDC to ...").
+	Text     string
+	Subjects []string
 }
 
 // SignedOrder is one marketplace order.

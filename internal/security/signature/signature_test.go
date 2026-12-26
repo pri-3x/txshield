@@ -234,7 +234,7 @@ func TestPermit2(t *testing.T) {
 		map[string]any{"permitted": permitted, "spender": spender, "nonce": 1, "deadline": 1800000000, "witness": map[string]any{"reactor": spender, "minOut": "1"}})))
 	fs = judge(t, witness)
 	wantRules(t, fs, "002")
-	if fs["TXS-SIGN-002"][0].Severity != models.SeverityLow {
+	if fs["TXS-SIGN-002"][0].Severity != models.SeverityMedium { // nobody knows whether spender keeps to them
 		t.Fatalf("a witness carries terms, severity = %s", fs["TXS-SIGN-002"][0].Severity)
 	}
 }

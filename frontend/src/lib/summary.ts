@@ -30,6 +30,12 @@ export interface Permission {
   signed: boolean;
 }
 
+export interface Control {
+  title: string;
+  /** Who gets it, when the report names one. */
+  by?: string;
+}
+
 export interface Effects {
   /** The simulation saw what moved, so an empty list means nothing did. */
   known: boolean;
@@ -37,6 +43,8 @@ export interface Effects {
   in: Move[];
   permissions: Permission[];
   revocations: ApprovalGrant[];
+  /** Someone gets a say over the account itself: moves nothing now and names no token. */
+  control: Control[];
   /** Lowercase addresses that a reputation rule flagged. */
   flagged: Set<string>;
 }
@@ -118,8 +126,20 @@ export function effects(report: RiskReport): Effects {
     in: known ? sumMoves(report, "in") : [],
     permissions: own.filter((a) => !revoked(a)).map(describePermission),
     revocations: own.filter(revoked),
+    control: accountControl(report.findings, report.transaction.from, report.simulation?.status === "reverted"),
     flagged: flaggedAddresses(report.findings),
   };
+}
+
+/** The extension names the same ones (accountControl in extension/src/lib.js). */
+function accountControl(findings: Finding[], from: string, fails = false): Control[] {
+  const out: Control[] = [];
+  for (const f of findings) {
+    // Takes effect even when the transaction that carries it fails.
+    if (f.ruleId === "TXS-APPROVAL-011") out.push({ title: "The whole account", by: f.subjects?.[0] });
+    else if (!fails && (f.ruleId === "TXS-APPROVAL-009" || (f.ruleId === "TXS-PATTERN-004" && isSender(f.subjects?.[0], from)))) out.push({ title: visible(f.title, 120) });
+  }
+  return out;
 }
 
 function flaggedAddresses(findings: Finding[]): Set<string> {
@@ -144,6 +164,7 @@ export function signatureEffects(report: SignatureReport): Effects {
     in: report.incoming.map(move("from")),
     permissions: own.filter((a) => !revoked(a)).map(describePermission),
     revocations: own.filter(revoked),
+    control: accountControl(report.findings, report.signature.from),
     flagged: flaggedAddresses(report.findings),
   };
 }
@@ -181,7 +202,11 @@ const UNCHECKED = "This request could not be fully checked.";
 
 /** One sentence that says what the transaction does. Never says "safe". */
 export function headline(report: RiskReport): string {
-  if (report.simulation?.status === "reverted") return "This transaction would fail, and gas would still be spent.";
+  const fails = report.simulation?.status === "reverted";
+  // An EIP-7702 hand-over takes effect even when the transaction that carries it fails.
+  const handOver = report.findings.find((f) => f.ruleId === "TXS-APPROVAL-011" && SEVERITY[f.severity].rank >= SEVERITY.high.rank);
+  if (handOver) return `This puts the whole account under the control of ${shortHex(visible(handOver.subjects?.[0] ?? "a contract", 60))}${fails ? ", even though the transaction itself would fail" : ""}.`;
+  if (fails) return "This transaction would fail, and gas would still be spent.";
   const fx = effects(report);
   const name = (m: Move) => m.label + (m.unverified ? "*" : "");
   const who = (a: string) => `${shortHex(a)}${fx.flagged.has(a.toLowerCase()) ? ", a flagged address" : ""}`;

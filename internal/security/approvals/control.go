@@ -18,7 +18,30 @@ const (
 	PowerAccount = "use everything the account has in this application, including taking it out"
 	PowerBorrow  = "borrow in the account's name, which has to pay it back"
 	PowerAct     = "act as the account"
+	powerTokens  = "move every token of this kind that the account has"
+	powerOwn     = "own the account's vault, with everything in it"
 )
+
+// delegations says how to read the functions that let someone act for the
+// caller: which argument names the delegate, which one switches the permission
+// on (an amount works too; "" when calling it is enough), and which one, if
+// any, names the account it is for.
+var delegations = map[string]struct{ delegate, on, account, power string }{
+	"setOperator(address,bool)":                {"operator", "approved", "", PowerAccount},
+	"allow(address,bool)":                      {"manager", "isAllowed", "", PowerAccount},
+	"setAuthorization(address,bool)":           {"authorized", "isAuthorized", "", PowerAccount},
+	"approveDelegation(address,uint256)":       {"delegatee", "amount", "", PowerBorrow},
+	"setRelayerApproval(address,address,bool)": {"relayer", "approved", "sender", PowerAccount},
+	"setAccountOperator(address,address,bool)": {"operator", "authorized", "", PowerAccount},
+	"setOperator(bytes19,address,uint256)":     {"operator", "operatorBitField", "", PowerAccount},
+	"setUserPositionManager(address,bool)":     {"positionManager", "approve", "", PowerAccount},
+	"approve(address,bool)":                    {"spender", "allow", "", PowerBorrow},
+	"hope(address)":                            {"usr", "", "", PowerAccount},
+	"cdpAllow(uint256,address,uint256)":        {"usr", "ok", "", PowerAccount},
+	"urnAllow(address,uint256)":                {"usr", "ok", "", PowerAccount},
+	"give(uint256,address)":                    {"dst", "", "", powerOwn},
+	"authorizeOperator(address)":               {"operator", "", "", powerTokens},
+}
 
 // controls returns the permissions to act for the sender that a request hands
 // out.
@@ -32,24 +55,32 @@ func controls(ac *interfaces.AnalysisContext) []interfaces.Control {
 	var out []interfaces.Control
 	core.Walk(ac.Tx, ac.Decoded, func(fr core.Frame) {
 		c := fr.Call
-		if c.Standard != "account-control" || fr.Sender != ac.Tx.From || len(c.Params) != 2 {
+		how, ok := delegations[c.Signature]
+		if !ok || c.Standard != "account-control" || fr.Sender != ac.Tx.From {
 			return
 		}
-		// Every one of these functions takes the delegate and then an on/off
-		// switch or an amount; off and zero take the permission back.
-		on, _ := core.AsBool(c.Params[1].Value)
-		if n, ok := core.AsBig(c.Params[1].Value); ok {
-			on = n.Sign() > 0
+		if how.account != "" {
+			v, _ := core.Param(c, how.account)
+			if a, ok := core.AsAddress(v); !ok || a != ac.Tx.From {
+				return
+			}
 		}
-		delegate, ok := core.AsAddress(c.Params[0].Value)
-		if !on || !ok {
+		if how.on != "" { // off and zero take the permission back
+			v, _ := core.Param(c, how.on)
+			on, _ := core.AsBool(v)
+			if n, ok := core.AsBig(v); ok {
+				on = n.Sign() > 0
+			}
+			if !on {
+				return
+			}
+		}
+		v, _ := core.Param(c, how.delegate)
+		delegate, ok := core.AsAddress(v)
+		if !ok {
 			return
 		}
-		power := PowerAccount
-		if c.Method == "approveDelegation" {
-			power = PowerBorrow
-		}
-		out = append(out, interfaces.Control{Contract: fr.Self, Owner: fr.Sender, Delegate: delegate, Power: power})
+		out = append(out, interfaces.Control{Contract: fr.Self, Owner: fr.Sender, Delegate: delegate, Power: how.power})
 	})
 	return out
 }
@@ -117,7 +148,7 @@ func (r controlRule) cheapOffers(ac *interfaces.AnalysisContext) []models.Findin
 		}
 		id, _ := core.Param(c, "punkIndex")
 		f := core.NewFinding(r.Metadata(), fr.Self.Hex(), fmt.Sprint(id))
-		f.Title = "NFT is offered for next to nothing"
+		f.Title = "Offers an NFT for next to nothing"
 		f.Severity = models.SeverityHigh
 		buyer := "anyone"
 		if v, ok := core.Param(c, "toAddress"); ok {

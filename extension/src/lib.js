@@ -81,7 +81,29 @@
       req[to] = s;
     }
     if (!req.to && !req.data) return { ok: false, error: "transaction has neither recipient nor data" };
+    // An absurd fee is one way to take money. The server wants both fields.
+    const fee = (v) => (typeof v === "string" && QTY.test(v) ? v : undefined);
+    const [max, tip] = [fee(tx.maxFeePerGas), fee(tx.maxPriorityFeePerGas)];
+    if (max && tip && BigInt(tip) <= BigInt(max)) Object.assign(req, { maxFeePerGas: max, maxPriorityFeePerGas: tip });
+    if (Array.isArray(tx.authorizationList) && tx.authorizationList.length > 0) {
+      const list = toAuthorizations(tx.authorizationList);
+      if (!list || !req.to) return { ok: false, error: "it would let another contract's code run as your account (EIP-7702), in a form that TxShield does not know. Only wallets themselves should ask for this" };
+      req.authorizationList = list;
+    }
     return { ok: true, request: req };
+  }
+
+  /** EIP-7702 authorizations, or null when one of them is not readable. */
+  function toAuthorizations(list) {
+    const out = [];
+    for (const a of list) {
+      const address = a && (a.address ?? a.contractAddress);
+      const chainId = a && (typeof a.chainId === "number" ? String(a.chainId) : a.chainId);
+      if (typeof address !== "string" || !ADDRESS.test(address)) return null;
+      if (chainId != null && (typeof chainId !== "string" || !QTY.test(chainId))) return null;
+      out.push({ address, ...(chainId != null && { chainId }) });
+    }
+    return out;
   }
 
   const SIGN_METHODS = new Set(["personal_sign", "eth_sign", "eth_signTypedData", "eth_signTypedData_v1", "eth_signTypedData_v3", "eth_signTypedData_v4"]);
@@ -97,10 +119,28 @@
     }
   }
 
+  // Words of the sign-in messages that sites write themselves.
+  const LOGIN = /\b(sign(ing)?[- ]?in|log(ging)?[- ]?in|welcome to|authenticat\w*|verify|prove|terms of (service|use))\b/i;
+
+  /** Typed data that only one application's own site should ask for. */
+  function belongsToOneSite(content) {
+    let data = content;
+    if (typeof data === "string") {
+      try {
+        data = JSON.parse(data);
+      } catch {
+        return false;
+      }
+    }
+    const type = data && data.primaryType;
+    return typeof type === "string" && (type === "ClobAuth" || type.startsWith("HyperliquidTransaction:"));
+  }
+
   /**
    * Converts a wallet signing request into a TxShield signature request.
-   * The site's address is only included for sign-in messages, where the
-   * check needs it; otherwise the API never learns which site is asking.
+   * The site's address is only included where the check needs it: for sign-in
+   * messages, and for messages that only one application's own site should ask
+   * for. Otherwise the API never learns which site is asking.
    */
   function toSignatureRequest(method, params, chainIdRaw, account, origin) {
     if (!Array.isArray(params)) return { ok: false, error: "missing parameters" };
@@ -119,13 +159,38 @@
     if (method === "personal_sign" || method === "eth_sign") {
       if (typeof content !== "string") return { ok: false, error: "the message is not text" };
       req.message = content;
-      const text = messageText(content).toLowerCase().replace(/\s+/g, " ");
-      if (origin && text.includes("sign in with your ethereum account")) req.origin = origin;
+      if (origin && LOGIN.test(messageText(content).replace(/\s+/g, " "))) req.origin = origin;
       return { ok: true, request: req };
     }
     if (content == null || (typeof content !== "string" && typeof content !== "object")) return { ok: false, error: "the message to sign is missing" };
     req.typedData = content;
+    if (origin && belongsToOneSite(content)) req.origin = origin;
     return { ok: true, request: req };
+  }
+
+  /** Networks that every wallet already knows. */
+  const BUILT_IN = new Map([[1, "Ethereum"], [11155111, "Sepolia"]]);
+
+  /**
+   * A site can offer its own server for a network that the wallet already
+   * knows. Whoever runs that server decides what the wallet shows. New
+   * networks are the wallet's business.
+   */
+  function toNetworkCheck(net) {
+    const name = BUILT_IN.get(parseChainId(net && net.chainId));
+    const urls = net && Array.isArray(net.rpcUrls) ? net.rpcUrls : [];
+    if (!name || urls.length === 0) return { ok: true, kind: "network", skip: true };
+    let host = "another server";
+    try {
+      host = new URL(urls[0]).host || host;
+    } catch {
+      // keep the general wording
+    }
+    return {
+      ok: false,
+      kind: "network",
+      error: `This site wants your wallet to use ${cleanText(host, 80)} for ${name} instead of its own server. Whoever runs that server can show you wrong balances and hide what a transaction does. Reject this unless you came here to change your connection.`,
+    };
   }
 
   /** Converts wallet_sendCalls (EIP-5792) into an analyze request. */
@@ -160,11 +225,9 @@
       return { ok: false, kind: "permission", error: "This site asks for a standing permission to act for your account. TxShield cannot check what it would do with it." };
     }
     const first = Array.isArray(params) ? params[0] : null;
+    if (method === "wallet_addEthereumChain") return toNetworkCheck(first);
     if (method === "wallet_sendCalls") return { kind: "transaction", ...toBatchRequest(first, chainId, account) };
     if (method !== "eth_sendTransaction" && method !== "eth_signTransaction") return { ok: false, kind: "transaction", error: "unknown request" };
-    if (first && typeof first === "object" && Array.isArray(first.authorizationList) && first.authorizationList.length > 0) {
-      return { ok: false, kind: "transaction", error: "it would let another contract's code run as your account (EIP-7702), which TxShield cannot check. Only wallets themselves should ask for this" };
-    }
     const tx = first && typeof first === "object" ? { ...first, from: first.from || account } : null;
     return { kind: "transaction", ...toApiRequest(tx, (tx && tx.chainId) || chainId) };
   }
@@ -460,6 +523,26 @@
     return reasons.slice(0, 3);
   }
 
+  /**
+   * What gives someone a say over the account itself. It moves nothing now and
+   * names no token, so neither the assets nor the permissions show it.
+   */
+  function accountControl(report) {
+    const from = report.transaction && report.transaction.from;
+    const fails = Boolean(report.simulation && report.simulation.status === "reverted");
+    return (report.findings || []).filter((f) => {
+      if (f.ruleId === "TXS-APPROVAL-011") return true; // even when the transaction fails
+      if (fails) return false;
+      return f.ruleId === "TXS-APPROVAL-009" || (f.ruleId === "TXS-PATTERN-004" && sameAddr((f.subjects || [])[0], from));
+    });
+  }
+
+  /** A finding's title as the rest of a sentence that starts with "It". */
+  function asClause(title) {
+    const t = cleanText(title, 120);
+    return t.charAt(0).toLowerCase() + t.slice(1);
+  }
+
   const DISCLAIMER = "TxShield checks are heuristics and not exhaustive. A low score is not a guarantee of safety.";
 
   const SIGNATURE_LABEL = {
@@ -494,6 +577,7 @@
     const oneWay = sends.length > 0 && receives.length === 0;
     const unchecked = blindSpot(report);
 
+    const control = accountControl(report).find((f) => SEV_RANK[f.severity] >= SEV_RANK.high);
     let headline;
     if (severe && permissions.length) {
       const p = permissions[0];
@@ -502,6 +586,8 @@
       headline = `Don't sign this. It gives away ${joinList(sends.slice(0, 3).map((s) => s.label + (s.unverified ? "*" : "")))}${sends.length > 3 ? " and more" : ""}, and you get nothing back.`;
     } else if (severe && sig.kind === "sign_in") {
       headline = `Don't sign this. It would log someone in to ${cleanText((sig.signIn && sig.signIn.domain) || "another site", 80)}, which is not the site you are on.`;
+    } else if (severe && control) {
+      headline = `Don't sign this. It ${asClause(control.title)}.`;
     } else if (severe) {
       headline = "Don't sign this unless you are certain. TxShield found serious risks.";
     } else if (sig.kind === "opaque_data") {
@@ -579,6 +665,7 @@
       const p = vm.permissions[0];
       says.push(`You let ${p.spender} take ${p.what}${vm.permissions.length > 1 ? `, plus ${vm.permissions.length - 1} more permission(s)` : ""}.`);
     }
+    for (const f of accountControl(report).slice(0, 2)) says.push(cleanText(f.description, 400).replace(/0x[0-9a-fA-F]{40}/g, shortHex));
     const taken = (report.approvals || []).find((a) => a.revocation && a.ownerIsSender !== false);
     if (!says.length) {
       if (taken) says.push(`You take back the permission of ${named(taken.spenderName, taken.spender)} to use your ${cleanText(taken.symbol, 16) || "tokens"}.`);
@@ -642,14 +729,22 @@
 
     const cat = report.risk.category;
     const unchecked = blindSpot(report);
+    const fails = Boolean(sim && sim.status === "reverted");
+    const control = accountControl(report).find((f) => SEV_RANK[f.severity] >= SEV_RANK.high);
+    const handOver = (report.findings || []).find((f) => f.ruleId === "TXS-APPROVAL-011" && SEV_RANK[f.severity] >= SEV_RANK.high);
     let headline;
-    if (sim && sim.status === "reverted") {
+    if (handOver) {
+      // Takes effect even when the transaction that carries it fails (EIP-7702).
+      headline = `Don't sign this. It puts your whole account under the control of ${shortHex(cleanText((handOver.subjects || [])[0], 60)) || "a contract"}${fails ? ", even though the transaction itself would fail" : ""}.`;
+    } else if (fails) {
       headline = "This transaction would fail. It reverts in simulation, and you would still pay gas.";
     } else if ((cat === "high" || cat === "critical") && sends.length && !receives.length) {
       headline = `Don't sign this. It sends ${joinList(sends.slice(0, 3).map((s) => s.label + (s.unverified ? "*" : "")))}${sends.length > 3 ? " and more" : ""} out of your wallet, and you receive nothing.${permissions.length ? ` It also lets ${permissions[0].spender} spend ${permissions[0].what}.` : ""}`;
     } else if ((cat === "high" || cat === "critical") && permissions.length) {
       const p = permissions[0];
       headline = `Don't sign this. It lets ${p.spender} spend ${p.what}${permissions.length > 1 ? `, plus ${permissions.length - 1} more permission(s)` : ""}.`;
+    } else if ((cat === "high" || cat === "critical") && control) {
+      headline = `Don't sign this. It ${asClause(control.title)}.`;
     } else if (cat === "high" || cat === "critical") {
       headline = "Don't sign this unless you are certain. TxShield found serious risks.";
     } else if (unchecked) {

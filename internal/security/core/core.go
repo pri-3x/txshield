@@ -185,6 +185,9 @@ func (a AddressRoles) Roles(addr common.Address) string {
 func CollectAddresses(tx *models.Transaction, root *models.DecodedCall, approvals []models.ApprovalGrant, sim *models.SimulationResult) AddressRoles {
 	roles := AddressRoles{}
 	roles.add(tx.From, RoleSender)
+	for _, a := range tx.Authorizations {
+		roles.add(a.Delegate, RoleSpender)
+	}
 	Walk(tx, root, func(f Frame) {
 		if f.Call.Target != "" && f.Call.CallType != models.CallTypeRouterCommand {
 			roles.add(common.HexToAddress(f.Call.Target), RoleTarget)

@@ -1,0 +1,67 @@
+{
+  "name": "benign-sign-polymarket-login",
+  "description": "The same message on polymarket.com.",
+  "kind": "benign",
+  "falsePositiveCase": true,
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "eth_signTypedData_v4",
+    "typedData": {
+      "domain": {
+        "chainId": 1,
+        "name": "ClobAuthDomain",
+        "verifyingContract": "0x0000000000000000000000000000000000000000"
+      },
+      "message": {
+        "address": "0x1111111111111111111111111111111111111111",
+        "message": "This message attests that I control the given wallet",
+        "nonce": 0,
+        "timestamp": "1790000000"
+      },
+      "primaryType": "ClobAuth",
+      "types": {
+        "ClobAuth": [
+          {
+            "name": "address",
+            "type": "address"
+          },
+          {
+            "name": "timestamp",
+            "type": "string"
+          },
+          {
+            "name": "nonce",
+            "type": "uint256"
+          },
+          {
+            "name": "message",
+            "type": "string"
+          }
+        ],
+        "EIP712Domain": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "chainId",
+            "type": "uint256"
+          },
+          {
+            "name": "verifyingContract",
+            "type": "address"
+          }
+        ]
+      }
+    },
+    "origin": "https://polymarket.com"
+  },
+  "expect": {
+    "absentRules": [
+      "TXS-SIGN-006"
+    ],
+    "minScore": 0,
+    "maxScore": 19
+  }
+}

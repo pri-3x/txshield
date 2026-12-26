@@ -80,7 +80,8 @@ it. That does not mean that the request is safe: compare it with your wallet.
 ## Your privacy
 
 To check a request, TxShield sends it to our server: your wallet address, and
-the transaction or message, and for a login message also the website's address.
+the transaction or message, and for a login or exchange message also the
+website's address.
 We do not store it. The server looks up the
 addresses involved through a public Ethereum node
 ([PublicNode](https://ethereum.publicnode.com)), whose operator can see them.

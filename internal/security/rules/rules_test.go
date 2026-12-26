@@ -211,7 +211,7 @@ func TestEngineValidation(t *testing.T) {
 	if err != nil {
 		t.Fatalf("built-in rules invalid: %v", err)
 	}
-	if n := len(eng.Rules()); n != 32 {
+	if n := len(eng.Rules()); n != 42 {
 		t.Fatalf("built-in rule count = %d", n)
 	}
 }

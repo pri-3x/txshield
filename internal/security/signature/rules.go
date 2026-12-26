@@ -23,7 +23,7 @@ func Rules() []interfaces.Rule {
 		rule{permitMeta, permits}, rule{transferMeta, transfers}, rule{worthlessOrderMeta, worthlessOrders},
 		rule{blindMeta, blindSignature}, rule{opaqueMeta, opaqueMessage}, rule{wrongSiteMeta, wrongSite},
 		rule{wrongChainMeta, wrongChain}, rule{mismatchMeta, mismatches}, rule{unrecognizedMeta, unrecognized},
-		rule{unfairOrderMeta, unfairOrders},
+		rule{unfairOrderMeta, unfairOrders}, rule{appActionMeta, appActions},
 	}
 }
 
@@ -90,7 +90,7 @@ var transferMeta = models.RuleMetadata{
 	DefaultSeverity:    models.SeverityMedium,
 	DefaultConfidence:  models.ConfidenceHigh,
 	Mitigation:         "Treat it like sending the tokens now. Check the recipient or spender and the exact amount.",
-	FalsePositiveNotes: "Gasless payments and intent-based exchanges work this way. Severity is low when the message carries extra terms (a Permit2 witness) that the receiving contract is expected to enforce.",
+	FalsePositiveNotes: "Gasless payments and intent-based exchanges work this way. Severity is low when the message carries extra terms (a Permit2 witness) and goes to a well-known contract, or to one with published source code, that is expected to enforce them.",
 	References:         []string{"https://eips.ethereum.org/EIPS/eip-3009"},
 }
 
@@ -100,13 +100,15 @@ func transfers(meta models.RuleMetadata, s *interfaces.SignatureFacts, ac *inter
 		f := core.NewFinding(meta, g.Token, g.Spender)
 		f.Description = fmt.Sprintf("%s can take %s once, with only this signature.", g.Spender, amountOf(g))
 		if s.Conditional {
-			f.Severity = models.SeverityLow
 			f.Description += " The message also carries terms that this contract is expected to enforce; TxShield cannot check that it does."
+			if enforced(ac, g.Spender) {
+				f.Severity = models.SeverityLow
+			}
 		}
 		f.Subjects = []string{g.Token, g.Spender}
 		out = append(out, f)
 	}
-	if s.Summary.Kind == models.SignatureTokenTransfer {
+	if s.Summary.Kind == models.SignatureTokenTransfer && len(s.Orders) == 0 {
 		for _, t := range s.Outgoing {
 			f := core.NewFinding(meta, t.Asset.Address, t.To)
 			f.Description = fmt.Sprintf("Anyone who holds this signature can send %s base units of token %s to %s.", t.Amount, t.Asset.Address, t.To)
@@ -261,7 +263,17 @@ var wrongSiteMeta = models.RuleMetadata{
 
 func wrongSite(meta models.RuleMetadata, s *interfaces.SignatureFacts, _ *interfaces.AnalysisContext) []models.Finding {
 	d := s.Summary.SignIn
-	if d == nil || s.OriginHost == "" || sameSite(d.Domain, s.OriginHost) {
+	if len(s.Sites) > 0 && s.OriginHost != "" && !atHome(s.OriginHost, s.Sites) {
+		f := core.NewFinding(meta)
+		sites := logging.Sanitize(strings.Join(s.Sites, ", "), 200)
+		f.Description = fmt.Sprintf("The message signs in to %s, but %s is asking for it.", sites, logging.Sanitize(s.OriginHost, 100))
+		if d == nil { // only the text says so, and it may just mention another site
+			f.Severity = models.SeverityMedium
+			f.Description = fmt.Sprintf("The message looks like a sign-in and names %s, but %s is asking for it.", sites, logging.Sanitize(s.OriginHost, 100))
+		}
+		return []models.Finding{f}
+	}
+	if d == nil || len(s.Sites) > 0 || s.OriginHost == "" || sameSite(d.Domain, s.OriginHost) {
 		return nil
 	}
 	f := core.NewFinding(meta)

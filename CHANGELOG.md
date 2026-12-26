@@ -13,6 +13,26 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **Checks for the scams in use today** ([docs/scams.md](docs/scams.md)), with a
+  test scenario for each, next to the honest request it imitates (63 scenarios,
+  before 19). Eleven new rules:
+  - an account handed to a contract with EIP-7702 (`TXS-APPROVAL-011`), and
+    accounts that already pass on whatever arrives (`TXS-INTERACT-008`);
+  - address poisoning (`TXS-INTERACT-007`): recipients are compared with addresses
+    that were paid before, read from the network's logs;
+  - tokens that cannot be sold (`TXS-VALUE-008`, tried in the simulation) and
+    tokens with the name of another one (`TXS-INTERACT-009`);
+  - contracts that return the money only while they are checked (`TXS-VALUE-007`);
+  - permissions for Multicall3 (`TXS-APPROVAL-010`), orders approved by their number
+    (`TXS-PATTERN-011`), swaps at any price (`TXS-PATTERN-012`), and absurd fees
+    (`TXS-PATTERN-013`);
+  - messages that act on a Hyperliquid account (`TXS-SIGN-011`).
+- UniswapX orders, Polymarket logins, sign-in texts of a site's own, more
+  applications that let someone act for an account, new owners of smart accounts,
+  and payouts that go to someone else.
+- `authorizationList` on `/analyze`, `/simulate` and `/approvals/analyze`, in the
+  SDK, the extension and the dashboard.
+- The extension stops a site that offers its own server for Ethereum or Sepolia.
 - **Sending away everything you have** now stops the request: plain transfers of
   at least 90 % of a token or of the ETH, and an NFT sent to a personal account
   (`TXS-VALUE-005`, which scored 8 before).
@@ -119,6 +139,11 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Fixed
 
+- A permission to act for the account was shown as "Nothing new" under "Can be
+  taken later" in the dashboard, and the extension's short notice could say that
+  nothing leaves the wallet. Both now name it.
+- Contracts could tell a simulation from a real block, because fees, fee recipient
+  and random value were zero (`rpc-simulate`).
 - A payment could hide behind calls that look like plain transfers when the
   contract kept the money, and the payout of a Uniswap position could go to
   someone else, both without "nothing comes back" (`TXS-VALUE-003`).

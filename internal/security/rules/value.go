@@ -169,7 +169,7 @@ func (netLossRule) Metadata() models.RuleMetadata {
 		DefaultSeverity:   models.SeverityHigh,
 		DefaultConfidence: models.ConfidenceMedium,
 		Mitigation:        "Make sure you intend to give these assets away. Legitimate swaps, mints, and claims return something.",
-		FalsePositiveNotes: "Donations, fee payments, repaying loans, bridging (the return arrives on another chain), and deposits into protocols that track balances internally also match. " +
+		FalsePositiveNotes: "Donations, fee payments, repaying loans, bridging (the return arrives on another chain), and deposits into protocols that track balances internally also match, and so do services that pay their customers out of a contract. " +
 			"Severity is low for the well-known lending applications and bridges on TxShield's built-in list, when it pays in for the sender with a function known to do that.",
 	}
 }
@@ -251,6 +251,35 @@ func payoutElsewhere(ac *interfaces.AnalysisContext) (common.Address, bool) {
 	return other, collects && other != (common.Address{})
 }
 
+// strangerPaid returns the personal account that a contract pays when the
+// sender calls it, if the sender gets nothing. Withdrawing a deposit to a
+// thief looks like this, and so does the "start" button of a fake trading bot.
+func strangerPaid(ac *interfaces.AnalysisContext) (common.Address, bool) {
+	// Who executes a Safe's or a smart account's transaction is not the one
+	// whose money moves.
+	if !ac.ContractsKnown || ac.Decoded == nil || ac.Decoded.Standard == "gnosis-safe" || ac.Decoded.Kind == models.CallNativeTransfer {
+		return common.Address{}, false
+	}
+	// Exchanges settle trades between other people. Whoever pays there gets
+	// something for it.
+	trades := map[common.Address]bool{}
+	if ac.Tx.To != nil && known.Name(ac.Tx.ChainID, *ac.Tx.To) != "" {
+		for _, t := range ac.Simulation.AssetTransfers {
+			trades[common.HexToAddress(t.From)] = true
+		}
+	}
+	for _, t := range ac.Simulation.AssetTransfers {
+		from, to := common.HexToAddress(t.From), common.HexToAddress(t.To)
+		if trades[to] || from == ac.Tx.From || to == ac.Tx.From || to == (common.Address{}) || from == (common.Address{}) || from == to {
+			continue
+		}
+		if payer, info := ac.Contracts[from], ac.Contracts[to]; payer != nil && payer.IsContract && info != nil && !info.IsContract {
+			return to, true
+		}
+	}
+	return common.Address{}, false
+}
+
 func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	if !simUsable(ac) || isExplicitSend(ac.Decoded) && !keepsValue(ac) {
 		return nil, nil
@@ -258,8 +287,11 @@ func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext)
 	outs := outflows(ac)
 	nativeOut := ac.Tx.Value != nil && ac.Tx.Value.Sign() > 0
 	payee, elsewhere := payoutElsewhere(ac)
+	stranger := false
 	if len(outs) == 0 && !nativeOut && !elsewhere {
-		return nil, nil
+		if payee, stranger = strangerPaid(ac); !stranger {
+			return nil, nil
+		}
 	}
 	for _, t := range ac.Simulation.AssetTransfers {
 		if common.HexToAddress(t.To) == ac.Tx.From {
@@ -279,6 +311,12 @@ func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext)
 		f.Description = fmt.Sprintf("The transaction pays out a position of the sender, but to %s. The sender receives nothing.", payee.Hex())
 		f.Mitigation = "Check that this is your own account. If a website filled it in, do not sign."
 		f.Subjects = []string{payee.Hex()}
+		if stranger {
+			f.Title = "The transaction pays someone else"
+			f.Description = fmt.Sprintf("Nothing leaves the sender's wallet, but the contract pays out to %s, a personal account. The sender receives nothing.", payee.Hex())
+			f.Mitigation = "If you expected to get this money, do not sign: it goes to someone else."
+			f.Severity, f.Confidence = models.SeverityMedium, models.ConfidenceHigh
+		}
 		return []models.Finding{f}, nil
 	}
 	parts := []string{}
@@ -467,6 +505,17 @@ func plainTransfers(ac *interfaces.AnalysisContext) sent {
 			if n != nil && recipient != ac.Tx.From {
 				out.nfts = append(out.nfts, sentNFT{fr.Self, recipient, n.String()})
 			}
+		case "safeBatchTransferFrom":
+			ids, _ := core.Param(c, "ids")
+			amounts, _ := core.Param(c, "amounts")
+			is, _ := ids.([]any)
+			as, _ := amounts.([]any)
+			for i := 0; i < len(is) && i < len(as); i++ {
+				id, ok := core.AsBig(is[i])
+				if n, ok2 := core.AsBig(as[i]); ok && ok2 {
+					add(models.AssetRef{Kind: models.AssetERC1155, Address: token, TokenID: models.QuantityFromBig(id)}, recipient, n)
+				}
+			}
 		case "safeTransferFrom":
 			if id := number("tokenId"); id != nil && recipient != ac.Tx.From {
 				out.nfts = append(out.nfts, sentNFT{fr.Self, recipient, id.String()})
@@ -609,4 +658,92 @@ func (r unfairTradeRule) Evaluate(_ context.Context, ac *interfaces.AnalysisCont
 	f.Description = fmt.Sprintf("At market prices, %s ETH worth of assets leaves the wallet and %s ETH worth comes back.", core.Ether(paid), core.Ether(back))
 	f.Evidence = []models.Evidence{core.Evidence("market_price", "value at Uniswap prices", models.SourceFact, map[string]string{"givesWei": paid.String(), "getsWei": back.String()})}
 	return []models.Finding{f}, nil
+}
+
+// --- TXS-VALUE-007 ----------------------------------------------------------
+
+type boomerangRule struct{}
+
+func (boomerangRule) Metadata() models.RuleMetadata {
+	return models.RuleMetadata{
+		ID: "TXS-VALUE-007", Name: "Your money only comes back if the contract wants it to",
+		Description: "The transaction sends money to a contract that hands it straight back in the simulation, and the sender gets nothing else for it. " +
+			"Scam contracts do this to look harmless: they are switched over after the check, and then keep everything. One victim lost 143 ETH to a claim like this.",
+		Category:           models.CategoryValueTransfer,
+		DefaultSeverity:    models.SeverityHigh,
+		DefaultConfidence:  models.ConfidenceMedium,
+		Mitigation:         "Do not sign. A real claim or refund never needs you to send money first.",
+		FalsePositiveNotes: "A purchase that comes too late and is refunded in full also matches, and so do trading bots that start with their own money. Requires simulation; amounts below 0.01 ETH are ignored.",
+		References:         []string{"https://defihacklabs.substack.com/p/transaction-simulation-spoofing-a"},
+	}
+}
+
+func (r boomerangRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+	if !simUsable(ac) || ac.Tx.Value == nil || ac.Tx.Value.Cmp(tradeFloorWei) < 0 || ac.Tx.To == nil || *ac.Tx.To == ac.Tx.From {
+		return nil, nil
+	}
+	back := new(big.Int)
+	for _, t := range ac.Simulation.AssetTransfers {
+		if common.HexToAddress(t.To) != ac.Tx.From {
+			continue
+		}
+		if t.Asset.Kind != models.AssetNative {
+			return nil, nil // something was bought
+		}
+		if n, ok := new(big.Int).SetString(string(t.Amount), 10); ok && common.HexToAddress(t.From) != ac.Tx.From {
+			back.Add(back, n)
+		}
+	}
+	// Nine tenths, so that keeping a little does not hide it.
+	if new(big.Int).Mul(back, big.NewInt(10)).Cmp(new(big.Int).Mul(ac.Tx.Value, big.NewInt(9))) < 0 {
+		return nil, nil
+	}
+	f := core.NewFinding(r.Metadata(), ac.Tx.To.Hex())
+	f.Description = fmt.Sprintf("The transaction sends %s ETH to %s. In the simulation %s ETH comes back and nothing else happens, but nothing forces the contract to pay it back for real.", core.Ether(ac.Tx.Value), ac.Tx.To.Hex(), core.Ether(back))
+	if ac.Tx.ChainID != 1 {
+		f.Description = strings.ReplaceAll(f.Description, " ETH", " of the network's currency")
+	}
+	f.Subjects = []string{ac.Tx.To.Hex()}
+	return []models.Finding{f}, nil
+}
+
+// --- TXS-VALUE-008 ----------------------------------------------------------
+
+type unsellableRule struct{}
+
+func (unsellableRule) Metadata() models.RuleMetadata {
+	return models.RuleMetadata{
+		ID: "TXS-VALUE-008", Name: "Token can be bought but not sold",
+		Description:       "After the simulated purchase, TxShield tries to send the token back to the market it came from. The token's contract refuses, or keeps at least half. Tokens like this are called honeypots: the price only goes up, because nobody can sell.",
+		Category:          models.CategoryValueTransfer,
+		DefaultSeverity:   models.SeverityHigh,
+		DefaultConfidence: models.ConfidenceHigh,
+		Mitigation:        "Do not buy it. What you pay is lost.",
+		FalsePositiveNotes: "Tokens that lock a purchase for a while, and shares that cannot be passed on by design, also match. " +
+			"A token that can be sold today can still be blocked by its owner tomorrow. Needs simulation through eth_simulateV1.",
+	}
+}
+
+func (r unsellableRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
+	if !simUsable(ac) {
+		return nil, nil
+	}
+	var out []models.Finding
+	for _, s := range ac.Simulation.Resales {
+		amount, ok1 := new(big.Int).SetString(string(s.Amount), 10)
+		arrived, ok2 := new(big.Int).SetString(string(s.Arrived), 10)
+		if !ok1 || !ok2 || amount.Sign() <= 0 || !s.Refused && new(big.Int).Lsh(arrived, 1).Cmp(amount) > 0 {
+			continue
+		}
+		f := core.NewFinding(r.Metadata(), s.Token)
+		f.Description = fmt.Sprintf("Token %s can be bought, but its contract refuses to let you send it back to the market.", s.Token)
+		if !s.Refused {
+			f.Description = fmt.Sprintf("Token %s can be bought, but only %s of %s arrive when you sell it.", s.Token, arrived, amount)
+		}
+		f.Subjects = []string{s.Token}
+		f.Evidence = []models.Evidence{core.Evidence("simulated_resale", "the token was sent back to where it came from", models.SourceFact,
+			map[string]string{"token": s.Token, "to": s.To, "amount": string(s.Amount), "arrived": string(s.Arrived)})}
+		out = append(out, f)
+	}
+	return out, nil
 }

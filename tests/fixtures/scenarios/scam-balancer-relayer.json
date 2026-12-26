@@ -1,0 +1,37 @@
+{
+  "name": "scam-balancer-relayer",
+  "description": "Lets the thief move everything that the victim has at Balancer.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0x5555555555555555555555555555555555555555",
+    "value": "0",
+    "data": "0xfa6e671d000000000000000000000000111111111111111111111111111111111111111100000000000000000000000099999999999999999999999999999999999999990000000000000000000000000000000000000000000000000000000000000001"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x5555555555555555555555555555555555555555",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x9999999999999999999999999999999999999999",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "expect": {
+    "rules": [
+      "TXS-APPROVAL-009"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

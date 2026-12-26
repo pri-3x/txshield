@@ -1,0 +1,66 @@
+{
+  "name": "scam-sign-hyperliquid-withdrawal",
+  "description": "Empties a Hyperliquid account. A fake advertisement cost one user $550,000 in August 2026.",
+  "kind": "malicious",
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "eth_signTypedData_v4",
+    "typedData": {
+      "domain": {
+        "chainId": 1,
+        "name": "HyperliquidSignTransaction",
+        "verifyingContract": "0x0000000000000000000000000000000000000000"
+      },
+      "message": {
+        "amount": "550000",
+        "destination": "0x9999999999999999999999999999999999999999",
+        "hyperliquidChain": "Mainnet",
+        "time": 1
+      },
+      "primaryType": "HyperliquidTransaction:Withdraw",
+      "types": {
+        "EIP712Domain": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "chainId",
+            "type": "uint256"
+          },
+          {
+            "name": "verifyingContract",
+            "type": "address"
+          }
+        ],
+        "HyperliquidTransaction:Withdraw": [
+          {
+            "name": "hyperliquidChain",
+            "type": "string"
+          },
+          {
+            "name": "destination",
+            "type": "string"
+          },
+          {
+            "name": "amount",
+            "type": "string"
+          },
+          {
+            "name": "time",
+            "type": "uint64"
+          }
+        ]
+      }
+    },
+    "origin": "https://hyperliquid.example"
+  },
+  "expect": {
+    "rules": [
+      "TXS-SIGN-011"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

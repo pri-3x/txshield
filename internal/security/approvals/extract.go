@@ -18,16 +18,18 @@ import (
 
 // Signatures recognized as grants (canonical form).
 const (
-	sigApprove           = "approve(address,uint256)"
-	sigApproveAll        = "approve(address)"
-	sigIncreaseAllowance = "increaseAllowance(address,uint256)"
-	sigIncreaseApproval  = "increaseApproval(address,uint256)"
-	sigSetApprovalForAll = "setApprovalForAll(address,bool)"
-	sigPermit2612        = "permit(address,address,uint256,uint256,uint8,bytes32,bytes32)"
-	sigPermitDAI         = "permit(address,address,uint256,uint256,bool,uint8,bytes32,bytes32)"
-	sigPermit2Approve    = "approve(address,address,uint160,uint48)"
-	sigPermit2Single     = "permit(address,((address,uint160,uint48,uint48),address,uint256),bytes)"
-	sigPermit2Batch      = "permit(address,((address,uint160,uint48,uint48)[],address,uint256),bytes)"
+	sigApprove            = "approve(address,uint256)"
+	sigApproveAll         = "approve(address)"
+	sigApproveAndCall     = "approveAndCall(address,uint256)"
+	sigApproveAndCallData = "approveAndCall(address,uint256,bytes)"
+	sigIncreaseAllowance  = "increaseAllowance(address,uint256)"
+	sigIncreaseApproval   = "increaseApproval(address,uint256)"
+	sigSetApprovalForAll  = "setApprovalForAll(address,bool)"
+	sigPermit2612         = "permit(address,address,uint256,uint256,uint8,bytes32,bytes32)"
+	sigPermitDAI          = "permit(address,address,uint256,uint256,bool,uint8,bytes32,bytes32)"
+	sigPermit2Approve     = "approve(address,address,uint160,uint48)"
+	sigPermit2Single      = "permit(address,((address,uint160,uint48,uint48),address,uint256),bytes)"
+	sigPermit2Batch       = "permit(address,((address,uint160,uint48,uint48)[],address,uint256),bytes)"
 )
 
 // Extract returns every approval grant or revocation in the decoded call
@@ -48,6 +50,14 @@ func Extract(tx *models.Transaction, root *models.DecodedCall, contracts map[com
 		switch {
 		case c.Signature == sigApprove:
 			extractApprove(f, contracts, add)
+		case c.Signature == sigApproveAndCall || c.Signature == sigApproveAndCallData:
+			spender, _ := addrParam(c, "spender")
+			amt, _ := bigParam(c, "amount")
+			add(models.ApprovalGrant{
+				Kind: models.ApprovalERC20, Contract: f.Self.Hex(), Token: f.Self.Hex(),
+				Owner: f.Sender.Hex(), Spender: spender.Hex(), Amount: models.QuantityFromBig(amt),
+				Unlimited: isMax(amt, core.MaxUint256), Revocation: amt == nil || amt.Sign() == 0,
+			})
 		case c.Signature == sigApproveAll:
 			spender, _ := addrParam(c, "spender")
 			add(models.ApprovalGrant{

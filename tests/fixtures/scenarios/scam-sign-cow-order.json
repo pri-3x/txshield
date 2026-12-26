@@ -1,0 +1,170 @@
+{
+  "name": "scam-sign-cow-order",
+  "description": "A CoW Swap order with somebody else as the receiver.",
+  "kind": "malicious",
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "eth_signTypedData_v4",
+    "typedData": {
+      "domain": {
+        "chainId": 1,
+        "name": "Gnosis Protocol",
+        "verifyingContract": "0x9008D19f58AAbD9eD0D60971565AA8510560ab41"
+      },
+      "message": {
+        "appData": "0x0000000000000000000000000000000000000000000000000000000000000000",
+        "buyAmount": "19000000000000000",
+        "buyToken": "0xC02aaA39b223FE8D0A0e5C4F27eAD9083C756Cc2",
+        "buyTokenBalance": "erc20",
+        "feeAmount": 0,
+        "kind": "sell",
+        "partiallyFillable": false,
+        "receiver": "0x9999999999999999999999999999999999999999",
+        "sellAmount": "50000000",
+        "sellToken": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+        "sellTokenBalance": "erc20",
+        "validTo": 1900000000
+      },
+      "primaryType": "Order",
+      "types": {
+        "EIP712Domain": [
+          {
+            "name": "name",
+            "type": "string"
+          },
+          {
+            "name": "chainId",
+            "type": "uint256"
+          },
+          {
+            "name": "verifyingContract",
+            "type": "address"
+          }
+        ],
+        "Order": [
+          {
+            "name": "sellToken",
+            "type": "address"
+          },
+          {
+            "name": "buyToken",
+            "type": "address"
+          },
+          {
+            "name": "receiver",
+            "type": "address"
+          },
+          {
+            "name": "sellAmount",
+            "type": "uint256"
+          },
+          {
+            "name": "buyAmount",
+            "type": "uint256"
+          },
+          {
+            "name": "validTo",
+            "type": "uint32"
+          },
+          {
+            "name": "appData",
+            "type": "bytes32"
+          },
+          {
+            "name": "feeAmount",
+            "type": "uint256"
+          },
+          {
+            "name": "kind",
+            "type": "string"
+          },
+          {
+            "name": "partiallyFillable",
+            "type": "bool"
+          },
+          {
+            "name": "sellTokenBalance",
+            "type": "string"
+          },
+          {
+            "name": "buyTokenBalance",
+            "type": "string"
+          }
+        ]
+      }
+    },
+    "origin": "https://claim.example"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc20"
+      ],
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x57f1887a8BF19b14fC0dF6Fd9B2acc9Af147eA85",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc721"
+      ],
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x9999999999999999999999999999999999999999",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x000000000022D473030F116dDEE9F6B43aC78BA3",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x0000000000000068F116a894984e2DB1123eB395",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x6000da47483062A0D734Ba3dc7576Ce6A0B645C4",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0x9008D19f58AAbD9eD0D60971565AA8510560ab41",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "expect": {
+    "rules": [
+      "TXS-SIGN-003"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}

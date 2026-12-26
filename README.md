@@ -32,7 +32,7 @@ risks detected by enabled checks."*
 | Docker image, Docker Compose stack, GitHub Actions CI | ✅ (Compose stack not yet run end-to-end; see status file) |
 | Offline calldata decoder: ERC-20/721/1155, Permit/Permit2, Uniswap V2/V3/Universal Router, Multicall/Multicall3, Safe (transactions, MultiSend, owner and module changes), wallet batches, proxy upgrades, nested calls, user ABIs | ✅ ([docs](docs/decoder.md)) |
 | `txshield decode` CLI (text and JSON output) | ✅ |
-| Security engine: 42 rules (approvals, reputation, value transfer, dangerous patterns, signatures), pluggable engine with panic/timeout isolation | ✅ ([rules](docs/security-rules.md)) |
+| Security engine: 53 rules (approvals, reputation, value transfer, dangerous patterns, signatures), pluggable engine with panic/timeout isolation | ✅ ([rules](docs/security-rules.md)) |
 | Signature checks: Permit, Permit2, EIP-3009, Seaport orders, Safe transactions, sign-in messages, unreadable data ([guide](docs/api.md#signatures)) | ✅ |
 | Wallet batches (EIP-5792 `wallet_sendCalls`), simulated as one transaction | ✅ |
 | Reputation: JSON allow/block lists, downloaded blocklist feeds, Postgres records, external-adapter interface | ✅ |
@@ -228,6 +228,7 @@ docs/                architecture, threat model, API, rules, scoring
 - [Transaction decoder](docs/decoder.md)
 - [Simulation](docs/simulation.md)
 - [Security rules](docs/security-rules.md)
+- [Scams and the checks that catch them](docs/scams.md)
 - [Risk scoring methodology](docs/risk-scoring.md)
 - [HTTP API](docs/api.md) (OpenAPI: `internal/api/openapi.json`)
 - [Benchmarks and methodology](docs/benchmarks.md)

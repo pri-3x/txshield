@@ -1,0 +1,49 @@
+{
+  "name": "scam-own-account-taken-over",
+  "description": "The sender's own account already runs a sweeper that thieves use.",
+  "kind": "malicious",
+  "tx": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "to": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+    "value": "0",
+    "data": "0xa9059cbb000000000000000000000000baf4b1af7e3b560d937da0458514552b6495f8b500000000000000000000000000000000000000000000000000000000000f4240"
+  },
+  "contracts": [
+    {
+      "chainId": 1,
+      "address": "0x1111111111111111111111111111111111111111",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "implementation": "0x072c2673AdE3632594337A98A473D32a17505fDB",
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48",
+      "isContract": true,
+      "codeSize": 1000,
+      "isProxy": false,
+      "standards": [
+        "erc20"
+      ],
+      "atBlock": 19000000
+    },
+    {
+      "chainId": 1,
+      "address": "0xbaf4b1aF7E3B560d937DA0458514552B6495F8b5",
+      "isContract": false,
+      "codeSize": 0,
+      "isProxy": false,
+      "atBlock": 19000000
+    }
+  ],
+  "expect": {
+    "rules": [
+      "TXS-INTERACT-008"
+    ],
+    "minScore": 80,
+    "maxScore": 100
+  }
+}

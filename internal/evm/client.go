@@ -9,6 +9,7 @@ import (
 	"net/http"
 	"net/url"
 	"strings"
+	"sync/atomic"
 	"time"
 
 	"github.com/ethereum/go-ethereum/common"
@@ -61,6 +62,9 @@ type Client struct {
 	retry    RetryPolicy
 	breaker  *Breaker
 	latest   latestCache
+	// historySpan is the longest look back that the endpoint answered (an
+	// index into historySpans).
+	historySpan atomic.Int32
 }
 
 var _ interfaces.ChainReader = (*Client)(nil)
@@ -305,6 +309,8 @@ type rpcHeader struct {
 	Timestamp hexutil.Uint64 `json:"timestamp"`
 	BaseFee   *hexutil.Big   `json:"baseFeePerGas"`
 	GasLimit  hexutil.Uint64 `json:"gasLimit"`
+	Miner     common.Address `json:"miner"`
+	MixHash   common.Hash    `json:"mixHash"`
 }
 
 // ResolveBlock resolves a tag, number, or hash to a concrete block.
@@ -335,7 +341,7 @@ func (c *Client) fetchBlock(ctx context.Context, ref models.BlockRef) (models.Bl
 	if h == nil {
 		return models.BlockInfo{}, txerrors.New(txerrors.KindNotFound, "block_not_found", "block "+ref.String()+" not found")
 	}
-	info := models.BlockInfo{Number: uint64(h.Number), Hash: h.Hash.Hex(), Timestamp: uint64(h.Timestamp), GasLimit: uint64(h.GasLimit)}
+	info := models.BlockInfo{Number: uint64(h.Number), Hash: h.Hash.Hex(), Timestamp: uint64(h.Timestamp), GasLimit: uint64(h.GasLimit), Miner: h.Miner, Random: h.MixHash}
 	if h.BaseFee != nil {
 		info.BaseFee = (*big.Int)(h.BaseFee).String()
 	}

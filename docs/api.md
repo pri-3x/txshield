@@ -77,6 +77,22 @@ The calls are simulated in order, all or nothing, as if the wallet made them
 itself. `transaction.batchSize` is the number of calls, `transaction.value` the
 total, and every rule applies to each call.
 
+### Account hand-over (EIP-7702)
+
+`authorizationList` names the contracts whose code the sender's account would
+run from now on, as in `eth_sendTransaction` (at most 16; it needs `to`):
+
+```json
+{"chainId": 1, "from": "0x…", "to": "0x…", "authorizationList": [
+  {"address": "0x…", "chainId": "1"}
+]}
+```
+
+`chainId` 0 means every network; without it, the network of the transaction
+counts. The simulation runs with that code in place. Only pass authorizations
+that the sender signs. `GET /transactions/{hash}` leaves out those of other
+accounts, and says so.
+
 ## Signatures
 
 Signing a message costs no gas and shows no balance change, yet it can hand
@@ -98,11 +114,11 @@ curl -s localhost:8080/api/v1/signatures/analyze -H 'Content-Type: application/j
 | `method` | `eth_signTypedData_v4`, `_v3`, `eth_signTypedData`, `personal_sign` or `eth_sign` |
 | `typedData` | The EIP-712 object (or the JSON string dApps pass), for the typed-data methods |
 | `message` | Text, or 0x-hex bytes, for `personal_sign` and `eth_sign` |
-| `origin` | Optional: the site that asks. Only compared with the domain in a sign-in message. |
+| `origin` | Optional: the site that asks. Compared with the site that a sign-in message is for, and with the exchange that a Hyperliquid or Polymarket message belongs to. Not stored. |
 
 `signature.kind` is one of `token_permission` (Permit, Permit2),
 `token_transfer` (Permit2 `permitTransferFrom`, EIP-3009), `marketplace_order`
-(Seaport, CoW Swap, 1inch, 0x, Blur), `safe_transaction`, `account_permission`
+(Seaport, CoW Swap, UniswapX, 1inch, 0x, Blur), `safe_transaction`, `account_permission`
 (lets someone act for the account in an application), `relayed_transaction` (a
 call that someone else sends for the signer), `sign_in` (EIP-4361), `text`,
 `unknown_typed_data` or `opaque_data`. `approvals`, `outgoing` and `incoming`

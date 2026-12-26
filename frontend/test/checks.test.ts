@@ -53,6 +53,16 @@ describe("checkResults", () => {
     expect(state(on(11155111), "TXS-VALUE-006")).toMatchObject({ state: "not_run", reason: "market prices are only known on Ethereum" });
   });
 
+  it("does not present the newer checks as passed without their data", () => {
+    const on = (backend: string, chainId = 1) => report({ simulation: sim({ backend }), transaction: { chainId } as RiskReport["transaction"] });
+    expect(state(on("rpc-simulate"), "TXS-VALUE-008").state).toBe("clear");
+    expect(state(on("anvil"), "TXS-VALUE-008").reason).toMatch(/cannot try to sell/);
+    expect(state(on("rpc-simulate"), "TXS-INTERACT-009").state).toBe("clear");
+    expect(state(on("rpc-simulate", 11155111), "TXS-INTERACT-009").reason).toMatch(/only known on Ethereum/);
+    expect(state(report({}), "TXS-INTERACT-007").state).toBe("clear");
+    expect(state(report({ warnings: ["earlier payments could not be read, so the recipient was not compared with addresses that were paid before"] }), "TXS-INTERACT-007")).toMatchObject({ state: "not_run", reason: "your earlier payments could not be read" });
+  });
+
   it("marks failed, disabled, and source-less checks as not run", () => {
     const r = report({ simulation: sim({}), warnings: ["rule TXS-APPROVAL-001 did not complete (timeout); its checks are missing from this report"] });
     expect(state(r, "TXS-APPROVAL-001").state).toBe("not_run");

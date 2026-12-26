@@ -76,6 +76,9 @@ const (
 
 	// Calls that someone else sends for the signer. Forwarders add fields of
 	// their own, so only the start of their type is fixed (ERC-2771).
+	// Polymarket's sign-in for trading (py-clob-client).
+	typeClobAuth = "ClobAuth(address address,string timestamp,uint256 nonce,string message)"
+
 	typeMetaTx    = "MetaTransaction(uint256 nonce,address from,bytes functionSignature)"
 	prefixForward = "ForwardRequest(address from,address to,uint256 value,"
 	typeUserOp    = "PackedUserOperation(address sender,uint256 nonce,bytes initCode,bytes callData,bytes32 accountGasLimits,uint256 preVerificationGas,bytes32 gasFees,bytes paymasterAndData)"
@@ -269,6 +272,10 @@ func (r *reader) classify(t *typed) {
 		r.relayed(t)
 	case ts == typeSafeTx:
 		r.safe()
+	case strings.HasPrefix(t.primary, hyperliquidPrefix) && t.domain.Name == "HyperliquidSignTransaction":
+		r.hyperliquid(t)
+	case ts == typeClobAuth && t.domain.Name == "ClobAuthDomain":
+		r.polymarketLogin()
 	default:
 		r.unknown(t)
 	}
@@ -338,6 +345,9 @@ func (r *reader) permit2Transfer(t *typed) {
 	for _, d := range r.list("permitted") {
 		r.grant(withAmount(models.ApprovalGrant{Kind: models.ApprovalPermit2Transfer, Token: addrOf(d, "token"), Owner: r.in.From.Hex(), Spender: r.addr("spender"),
 			Expiration: u64(r.big("deadline"))}, d, "amount", core.MaxUint256))
+	}
+	if r.out.Facts.Conditional {
+		r.swapTerms()
 	}
 }
 
@@ -752,6 +762,9 @@ func (r *reader) message() {
 		r.out.Facts.Problems = append(r.out.Facts.Problems, interfaces.SignatureProblem{Path: "message", Message: "contains invisible or direction-changing characters", Misleading: true})
 	}
 	r.signIn(text)
+	if r.sum.Kind == models.SignatureText {
+		r.login(text)
+	}
 }
 
 func readable(s string) bool {

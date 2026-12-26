@@ -32,14 +32,36 @@ const BatchCode = "0x" +
 	"50565b818382375f910190815291905056fe"
 
 type accountOverride struct {
-	Code hexutil.Bytes `json:"code"`
+	Code    *hexutil.Bytes `json:"code,omitempty"`
+	Balance *hexutil.Big   `json:"balance,omitempty"`
 }
 
-// overridesFor returns the state overrides a transaction needs: none, or the
-// batch executor at the sender.
+// delegationPrefix marks an account that runs another contract's code (EIP-7702).
+var delegationPrefix = common.FromHex("ef0100")
+
+// senderCode returns the code that the sender's address has while the
+// transaction runs, when that differs from now: the batch executor, or what an
+// EIP-7702 authorization points to.
+func senderCode(tx *models.Transaction) (code []byte, ok bool) {
+	if tx.IsBatch() {
+		return batchCode, true
+	}
+	delegate, ok := tx.Delegate()
+	if !ok {
+		return nil, false
+	}
+	if delegate == (common.Address{}) {
+		return []byte{}, true
+	}
+	return append(append([]byte{}, delegationPrefix...), delegate[:]...), true
+}
+
+// overridesFor returns the state overrides a transaction needs, nil for none.
 func overridesFor(tx *models.Transaction) map[common.Address]accountOverride {
-	if !tx.IsBatch() {
+	code, ok := senderCode(tx)
+	if !ok {
 		return nil
 	}
-	return map[common.Address]accountOverride{tx.From: {Code: batchCode}}
+	b := hexutil.Bytes(code)
+	return map[common.Address]accountOverride{tx.From: {Code: &b}}
 }

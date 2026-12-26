@@ -209,11 +209,20 @@ incoming NFTs and lets only the wallet itself start the batch.
 - **Block time.** The simulated block uses Anvil's clock (close to wall-clock
   time), not the next real block's timestamp. Time-sensitive contracts can
   behave differently.
-- **Fees.** Zeroing them changes `tx.gasprice` and `block.basefee` as seen by
-  contracts. Code that branches on them can behave differently.
-- **Simulation detection.** Contracts can detect simulation (e.g. via
-  `block.coinbase` or gas left). Static rules (approvals, embedded transfers,
-  reputation) do not depend on simulation.
+- **Fees.** With Anvil, zeroing them changes `tx.gasprice` and `block.basefee`
+  as seen by contracts. Code that branches on them can behave differently.
+  `rpc-simulate` keeps the real values.
+- **Simulation detection.** Contracts can detect simulation and behave well only
+  while they are checked. `rpc-simulate` shows them the real base fee, gas price,
+  fee recipient, random value and an ordinary gas limit, because all of these are
+  zero or absurd by default. An address that nobody uses pays for the gas, so
+  that the sender's balance stays the same. A contract can still tell by the
+  block number and time, or simply be switched over later, so static rules
+  (approvals, embedded transfers, reputation) do not depend on simulation, and
+  `TXS-VALUE-007` reports money that comes straight back.
+- **Trying to sell.** Only `rpc-simulate` sends a bought token back to its market
+  (`resales` in the result), one minute later and in a block of its own. It
+  shows a refusal, not a price, and says nothing about next week.
 - **Balance diffs are sender-only.** Other parties' changes appear only as
   transfers.
 - **No caller-supplied state overrides.** E.g. "simulate as if the allowance

@@ -87,6 +87,18 @@ describe("Scanner", () => {
     expect(screen.getByLabelText(/^Data/)).toBeTruthy();
   });
 
+  it("shows which contract would control the account (EIP-7702)", async () => {
+    const from = "0x1111111111111111111111111111111111111111";
+    const authorizationList = [{ address: "0x4444444444444444444444444444444444444444", chainId: "0" }];
+    window.history.replaceState(null, "", link("tx", { chainId: 31337, from, to: from, authorizationList }));
+    render(<Scanner chains={chains} />);
+    expect(await screen.findByText(/hands the account to a contract/)).toBeTruthy();
+    expect(screen.getByText(/on every network/)).toBeTruthy();
+    expect(JSON.parse(String(sent(analyzeAction).authorizationList))).toEqual(authorizationList);
+    fireEvent.click(screen.getByRole("button", { name: "Check without it" }));
+    expect(screen.queryByText(/hands the account to a contract/)).toBeNull();
+  });
+
   it("says so when a link is damaged, and checks nothing", async () => {
     window.history.replaceState(null, "", "/scan#tx=eyJjaGFpbklkIjo");
     render(<Scanner chains={chains} />);

@@ -265,6 +265,8 @@ func scenarios() []fixtures.Scenario {
 	}
 }
 
+func all() []fixtures.Scenario { return append(scenarios(), scams()...) }
+
 func main() {
 	dir := fixtures.Dir()
 	if err := os.MkdirAll(dir, 0o750); err != nil {
@@ -274,7 +276,7 @@ func main() {
 	for _, p := range old {
 		_ = os.Remove(p)
 	}
-	for _, s := range scenarios() {
+	for _, s := range all() {
 		b, err := json.MarshalIndent(s, "", "  ")
 		if err != nil {
 			panic(err)
@@ -283,5 +285,5 @@ func main() {
 			panic(err)
 		}
 	}
-	fmt.Printf("wrote %d scenarios to %s\n", len(scenarios()), dir)
+	fmt.Printf("wrote %d scenarios to %s\n", len(all()), dir)
 }

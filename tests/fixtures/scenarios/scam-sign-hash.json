@@ -1,0 +1,19 @@
+{
+  "name": "scam-sign-hash",
+  "description": "A bare hash. It can be a transaction, an order, or the hand-over of the whole account.",
+  "kind": "malicious",
+  "sign": {
+    "chainId": 1,
+    "from": "0x1111111111111111111111111111111111111111",
+    "method": "personal_sign",
+    "message": "0x9c41e7d09c41e7d09c41e7d09c41e7d09c41e7d09c41e7d09c41e7d09c41e7d0",
+    "origin": "https://claim.example"
+  },
+  "expect": {
+    "rules": [
+      "TXS-SIGN-005"
+    ],
+    "minScore": 20,
+    "maxScore": 100
+  }
+}
