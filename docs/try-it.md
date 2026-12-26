@@ -32,7 +32,8 @@ and cannot send or sign anything.
 5. Click **Load unpacked** and choose the unzipped folder, the one with
    `manifest.json` in it.
 
-The TxShield settings page opens. It should say **"Connected. Networks:
+A TxShield page opens. If it tells you what is sent and asks for your OK, read it
+and click **Agree and turn on**. Then it should say **"Connected. Networks:
 Ethereum, Sepolia."** There is nothing to fill in.
 
 **Reload pages that were already open.** TxShield protects only pages that load
@@ -85,7 +86,8 @@ website's address.
 We do not store it. The server looks up the
 addresses involved through a public Ethereum node
 ([PublicNode](https://ethereum.publicnode.com)), whose operator can see them.
-Only requests to your wallet are sent, never your browsing.
+Only requests to your wallet are sent, never your browsing. The
+[privacy policy](privacy.md) has the details.
 
 ## If something goes wrong
 
@@ -93,6 +95,7 @@ Only requests to your wallet are sent, never your browsing.
 |---|---|
 | "The server got too many requests from your network" | Several people installed it from the same Wi-Fi. Wait 15 minutes, then click **Try again** in the TxShield button. |
 | "TxShield can't check right now" | The test server is down or was asleep. Try again in a minute. Until then, TxShield stops every request and asks you first. |
+| "TxShield is not turned on yet" | Click the TxShield button, then **Read and turn on**. |
 | No TxShield message at all | Click the TxShield button: it says whether the page is protected. Reload the page. Check that TxShield is turned on in `chrome://extensions`. |
 
 **To update,** download the new zip, replace the files in your TxShield folder

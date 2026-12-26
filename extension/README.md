@@ -33,8 +33,9 @@ The toolbar button shows whether the server answers, which networks it is
 connected to, and from which risk level the full warning appears. The other
 settings are behind the button in its corner.
 
-Status: prototype (v0.3.0). Chrome, Edge, and Brave, version 119 or later
-(Manifest V3). Not yet published to any extension store.
+Status: early version (v0.4.0). Chrome, Edge, and Brave, version 119 or later
+(Manifest V3). Not yet in an extension store; the texts and pictures for the
+Chrome Web Store are in [`store/`](store/listing.md).
 
 ## Install
 
@@ -46,12 +47,13 @@ To use your own server (developer mode):
 1. Start a TxShield API (see the repository README), or use one you trust.
 2. Open `chrome://extensions`, turn on **Developer mode**, click **Load
    unpacked**, and choose this `extension/` folder.
-3. The settings page opens. Set the **API URL** (default
+3. A page opens and says what is sent. Click **Agree and turn on**; before that,
+   nothing is sent. Then set the server's **Address** (default
    `http://127.0.0.1:18080`). With `TXSHIELD_INSTALL_TOKENS=true` on the
    server, no key is needed: the extension fetches an anonymous install token
    on first use. Otherwise set an **API key** if the server needs one, and the
-   **Dashboard URL** for "Full report" links. Click **Test connection**, then
-   **Save**. Saving a non-local API URL asks Chrome for permission to contact
+   **Dashboard** address for "Full report" links. Click **Test connection**, then
+   **Save**. Saving a non-local address asks Chrome for permission to contact
    that host.
 
 ## Try it
@@ -101,6 +103,14 @@ working on the warning's design. The API must allow the page's origin:
 
 ## Privacy
 
+The [privacy policy](../docs/privacy.md) covers the package for other people and
+our server. In short:
+
+**Nothing is sent before the user agrees** on the page that opens after the
+installation, not even a request for a token. `lib.js` refuses to contact a server
+without that OK. It is stored on the device with a number (`CONSENT`); raise the
+number when more is sent or someone else gets it, and everyone is asked again.
+
 Every request listed above (addresses, value, calldata, or the message text)
 goes to the API URL you configure, and nowhere else. The address of the site
 that asks is sent only with messages that one particular site should ask for:
@@ -147,9 +157,9 @@ npm run package   # dist/txshield-extension-<version>.zip
 ```
 
 `npm run package -- --server https://your-server.example` builds
-`dist/txshield-extension.zip` for other people. It uses that server from the
-start, may contact another one only if the user allows it, and shows no
-dashboard links. The server needs
+`dist/txshield-extension.zip` for other people. It uses that server and can never
+contact another one, so its settings page has no fields for a server, a key or a
+dashboard. The server needs
 `TXSHIELD_INSTALL_TOKENS=true`, or people need a key.
 
 The PNG icons in `src/icons` are drawn from the two SVG files next to them:

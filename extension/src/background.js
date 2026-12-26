@@ -6,12 +6,7 @@
 importScripts("lib.js");
 const lib = globalThis.TxShieldLib;
 
-async function loadSettings() {
-  const sync = await chrome.storage.sync.get({ apiUrl: lib.DEFAULTS.apiUrl, dashboardUrl: lib.DEFAULTS.dashboardUrl, threshold: lib.DEFAULTS.threshold });
-  // The API key stays on this device (not synced).
-  const local = await chrome.storage.local.get({ apiKey: "" });
-  return { ...lib.DEFAULTS, ...sync, ...local };
-}
+const loadSettings = async () => lib.settingsFrom(await chrome.storage.sync.get(lib.STORED.sync), await chrome.storage.local.get(lib.STORED.local));
 
 // The anonymous install token stays on this device (never synced). It
 // identifies no person; the server does not store it.
@@ -42,6 +37,8 @@ chrome.runtime.onMessage.addListener((msg, sender, sendResponse) => {
   return true; // async response
 });
 
-chrome.runtime.onInstalled.addListener((details) => {
-  if (details.reason === "install") chrome.runtime.openOptionsPage();
+// The settings page explains what is sent and asks for the user's OK: on a new
+// install, and after an update that changed what they agreed to.
+chrome.runtime.onInstalled.addListener(async (details) => {
+  if (details.reason === "install" || (details.reason === "update" && !(await loadSettings()).agreed)) chrome.runtime.openOptionsPage();
 });

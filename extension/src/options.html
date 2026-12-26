@@ -14,19 +14,43 @@
     <svg width="24" height="27" viewBox="0 0 24 27" aria-hidden="true"><path d="M12 .75 1.25 4.6v8.4c0 6.3 4.3 10.9 10.75 13.2 6.45-2.3 10.75-6.9 10.75-13.2V4.6L12 .75Z" fill="#f4f7f5"/><path d="M6.25 10.5h11.5" stroke="#07090c" stroke-width="2.4"/><path d="M6.25 15.25h6.5" stroke="#2f9c8d" stroke-width="2.4"/></svg>
     <span><b>TX</b>SHIELD</span>
   </span>
-  <h1>Settings</h1>
+  <h1 id="title">Settings</h1>
   <p class="lead">TxShield checks each transaction or signature a site asks for, before your wallet opens. It cannot sign, send or see your keys.</p>
   <p class="lead">Pages that were already open are not protected until you reload them.</p>
 
-  <form id="form" novalidate>
+  <!-- Shown until the user agrees; nothing is sent before that. When this text
+       changes in substance, raise CONSENT in lib.js and update docs/privacy.md. -->
+  <section id="ask" class="glass" hidden>
+    <h2>Before it can check anything</h2>
+    <p class="about">To check a request, TxShield has to send it to a server. Nothing is sent until you agree.</p>
+    <dl>
+      <dt>What is sent</dt>
+      <dd>The transaction or message that a website asks you to approve, with your wallet address. For logins and exchange messages also the website’s address, so that TxShield can tell you when a login is meant for another site. As with any website, the server also sees your internet address.</dd>
+      <dt>Who gets it</dt>
+      <dd data-build="one">The TxShield server, which does not store it. The server looks up the addresses and tries out the transaction at PublicNode, a public Ethereum node, so PublicNode sees them too.</dd>
+      <dd data-build="own">The server you choose in the settings, and the blockchain node which that server uses.</dd>
+      <dt>What is never sent</dt>
+      <dd>Your keys and recovery phrase, which TxShield cannot see, and your browsing history.</dd>
+    </dl>
+    <p class="about">It is used only to check your requests. It is never sold and never used for ads. You can turn TxShield off again on this page.</p>
+    <div class="agree">
+      <button type="button" id="agree" class="btn btn-primary">Agree and turn on</button>
+      <a href="https://github.com/pri-3x/txshield/blob/main/docs/privacy.md" target="_blank" rel="noopener noreferrer">Privacy policy</a>
+    </div>
+  </section>
+
+  <form id="form" novalidate hidden>
     <section class="glass">
       <h2>Server</h2>
-      <p class="about">What you are asked to sign is sent here to be checked. Use a server you trust, such as your own.</p>
-      <label for="apiUrl">Address</label>
-      <input id="apiUrl" name="apiUrl" type="url" required spellcheck="false" autocomplete="off">
-      <label for="apiKey">API key</label>
-      <input id="apiKey" name="apiKey" type="password" spellcheck="false" autocomplete="off" aria-describedby="apiKey-hint">
-      <p id="apiKey-hint" class="hint">Only if the server needs one. It stays on this device.</p>
+      <p class="about" data-build="one">What you are asked to sign is sent to the TxShield server to be checked.</p>
+      <div data-build="own">
+        <p class="about">What you are asked to sign is sent here to be checked. Use a server you trust, such as your own.</p>
+        <label for="apiUrl">Address</label>
+        <input id="apiUrl" name="apiUrl" type="url" required spellcheck="false" autocomplete="off">
+        <label for="apiKey">API key</label>
+        <input id="apiKey" name="apiKey" type="password" spellcheck="false" autocomplete="off" aria-describedby="apiKey-hint">
+        <p id="apiKey-hint" class="hint">Only if the server needs one. It stays on this device.</p>
+      </div>
       <div class="test">
         <button type="button" id="test" class="btn btn-glass">Test connection</button>
         <p id="connection" role="status"></p>
@@ -43,7 +67,7 @@
       </div>
     </section>
 
-    <section class="glass">
+    <section class="glass" data-build="own">
       <h2>Dashboard</h2>
       <p class="about">Where “Full report” in a warning opens. Leave it empty to hide that link.</p>
       <label for="dashboardUrl">Address</label>
@@ -54,6 +78,13 @@
       <button type="submit" class="btn btn-primary">Save</button>
       <p id="status" role="status"></p>
     </div>
+
+    <section class="glass">
+      <h2>Your data</h2>
+      <p class="about">You agreed that TxShield sends the requests it checks to its server. <a href="https://github.com/pri-3x/txshield/blob/main/docs/privacy.md" target="_blank" rel="noopener noreferrer">Privacy policy</a></p>
+      <p class="about">After you turn it off, nothing is sent. Requests to your wallet still stop and ask you first, until you remove TxShield from the browser.</p>
+      <button type="button" id="disagree" class="btn btn-glass">Turn off</button>
+    </section>
   </form>
 </main>
 <script src="lib.js"></script>

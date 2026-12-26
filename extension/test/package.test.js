@@ -1,5 +1,6 @@
 import { execFileSync, spawnSync } from "node:child_process";
-import { mkdtempSync, rmSync } from "node:fs";
+import { mkdtempSync, rmSync, writeFileSync } from "node:fs";
+import { createRequire } from "node:module";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -23,7 +24,18 @@ describe("package", () => {
     expect(lib).toContain('apiUrl: "https://api.example.test"');
     expect(lib).toContain('dashboardUrl: ""');
     expect(lib).not.toContain("127.0.0.1:18080");
-    expect(JSON.parse(read(zip, "manifest.json")).host_permissions).toEqual(["https://api.example.test/*"]);
+    const manifest = JSON.parse(read(zip, "manifest.json"));
+    expect(manifest.host_permissions).toEqual(["https://api.example.test/*"]);
+    expect(manifest).not.toHaveProperty("optional_host_permissions");
+  });
+
+  it("ignores another server that an earlier version stored", () => {
+    const { zip } = pack("--server", "https://api.example.test");
+    const file = join(dir, "lib.cjs");
+    writeFileSync(file, read(zip, "src/lib.js"));
+    const lib = createRequire(import.meta.url)(file);
+    const settings = lib.settingsFrom({ apiUrl: "http://other.example", dashboardUrl: "http://other.example", threshold: 40 }, { apiKey: "k", consent: lib.CONSENT });
+    expect(settings).toMatchObject({ apiUrl: "https://api.example.test", dashboardUrl: "", apiKey: "", threshold: 40, agreed: true });
   });
 
   it("keeps the development build on this computer's server", () => {

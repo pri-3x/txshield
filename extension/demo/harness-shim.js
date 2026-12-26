@@ -3,6 +3,7 @@
   "use strict";
   const q = new URLSearchParams(location.search);
   const settings = Object.assign({}, TxShieldLib.DEFAULTS, {
+    agreed: true,
     apiUrl: q.get("api") || TxShieldLib.DEFAULTS.apiUrl,
     dashboardUrl: q.get("dashboard") || TxShieldLib.DEFAULTS.dashboardUrl,
     threshold: q.get("threshold") ? Number(q.get("threshold")) : TxShieldLib.DEFAULTS.threshold,

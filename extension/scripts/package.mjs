@@ -30,11 +30,13 @@ try {
     const local = ["localhost", "127.0.0.1"].includes(url.hostname);
     if (url.protocol !== "https:" && !(local && url.protocol === "http:")) throw new Error("--server must be an https:// address");
     if (url.origin !== server.replace(/\/$/, "")) throw new Error("--server must be only an address, like https://api.example");
-    // Chrome asks nothing more: this server is the only one it may contact.
+    // This server is the only one it may ever contact.
     manifest.host_permissions = [`${url.protocol}//${url.hostname}/*`];
+    delete manifest.optional_host_permissions;
     const lib = join(build, "src", "lib.js");
     let source = readFileSync(lib, "utf8");
     source = swap(source, 'apiUrl: "http://127.0.0.1:18080"', `apiUrl: ${JSON.stringify(url.origin)}`);
+    source = swap(source, "ownServer: true", "ownServer: false");
     // The dashboard needs a password that other people do not have.
     source = swap(source, 'dashboardUrl: "http://localhost:3000"', 'dashboardUrl: ""');
     writeFileSync(lib, source);

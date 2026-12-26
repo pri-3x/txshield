@@ -89,13 +89,13 @@ async function serveDemo() {
 // --- Chrome DevTools Protocol, just enough of it ----------------------------
 
 class Browser {
-  static async launch(bin) {
-    const profile = join(work, "profile");
+  static async launch(bin, folder = ext) {
+    const profile = mkdtempSync(join(work, "profile-"));
     start(bin, [
       `--user-data-dir=${profile}`,
       "--remote-debugging-port=0",
-      `--load-extension=${ext}`,
-      `--disable-extensions-except=${ext}`,
+      `--load-extension=${folder}`,
+      `--disable-extensions-except=${folder}`,
       "--disable-features=DisableLoadExtensionCommandLineSwitch",
       "--no-first-run",
       "--no-default-browser-check",
@@ -265,29 +265,49 @@ async function main() {
   check(true, "the extension loads in the browser");
   await until("the extension's storage", () => worker.eval(`chrome.storage.sync.set({ apiUrl: ${JSON.stringify(apiUrl)}, dashboardUrl: "http://localhost:3000" }).then(() => true)`));
 
-  // The popup and the settings page talk to that server too.
+  // Nothing is sent before the user agreed: requests stop, and the popup and
+  // the settings page ask first.
+  const demo = (host) => `http://${host}:${demoPort}/demo/index.html?rpc=${encodeURIComponent(rpcUrl)}`;
   const base = await worker.eval("chrome.runtime.getURL('src/')");
-  const popup = await browser.open(`${base}popup.html`);
   const shown = (p, id) => p.eval(`document.getElementById(${JSON.stringify(id)}).innerText`);
+  const popup = await browser.open(`${base}popup.html`);
+  await until("the popup to say that it is off", async () => (await shown(popup, "title")) === "TxShield is off.");
+  const options = await browser.target("page", (u) => u === `${base}options.html`);
+  check(true, "new install: the settings page opens by itself");
+  await until("the question", async () => (await shown(options, "ask")).includes("Nothing is sent until you agree"));
+  check(await options.eval('document.getElementById("form").hidden'), "new install: asks before it shows any settings");
+  const page = await browser.open(demo("127.0.0.1"));
+  await page.ready();
+  await page.press("send");
+  let w = await page.warning();
+  check(w.text.includes("This transaction could not be checked") && w.text.includes("TxShield is not turned on yet"), "before the OK: a request stops and says why", w.text);
+  await page.click(w.buttons.Reject);
+  await page.logged(/Send: rejected \(code 4001\)/);
+  await page.noWarning();
+  await page.clearLog();
+  const token = () => worker.eval("chrome.storage.local.get({ installToken: '' }).then((s) => s.installToken)");
+  check((await token()) === "", "before the OK: the server was not contacted, not even for a token");
+  await options.press("agree");
+  await until("the settings page to connect", async () => (await shown(options, "connection")) === "Connected. Networks: Anvil (local).");
+  check(await options.eval('document.getElementById("ask").hidden'), "after the OK: the settings page connects");
+
+  // The popup and the settings page talk to that server too.
+  await popup.send("Page.reload");
   await until("the popup to find the server", async () => (await shown(popup, "title")) === "TxShield is on.");
   check((await shown(popup, "chains")) === "Anvil (local)", "popup: says that it works and on which network", await shown(popup, "chains"));
   await popup.eval(`document.querySelector('input[value="40"]').click()`);
   await until("the popup to save the level", async () => (await worker.eval("chrome.storage.sync.get('threshold').then((s) => s.threshold)")) === 40);
-  const options = await browser.open(`${base}options.html`);
-  await until("the settings page to connect", async () => (await shown(options, "connection")) === "Connected. Networks: Anvil (local).");
+  await options.send("Page.reload");
+  await until("the settings page to connect again", async () => (await shown(options, "connection")) === "Connected. Networks: Anvil (local).");
   check((await options.eval(`document.querySelector("input:checked").value`)) === "40", "settings: shows the level chosen in the popup");
   await options.eval(`document.querySelector('input[value="20"]').click(); document.querySelector("[type=submit]").click()`);
   await until("the settings to be saved", async () => (await shown(options, "status")) === "Saved.");
   check((await worker.eval("chrome.storage.sync.get('threshold').then((s) => s.threshold)")) === 20, "settings: saving works");
 
-  const demo = (host) => `http://${host}:${demoPort}/demo/index.html?rpc=${encodeURIComponent(rpcUrl)}`;
-  const page = await browser.open(demo("127.0.0.1"));
-  await page.ready();
-
   // A drainer: stopped, and the wallet never hears about it.
   const before = await tusdBalance();
   await page.press("claim");
-  let w = await page.warning();
+  w = await page.warning();
   check(w.text.includes("Don't sign this. It sends 0.01 ETH, 1,000 TUSD* and NFT #1 out of your wallet, and you receive nothing."), "drainer: the warning says what would be lost", w.text);
   check(w.buttons["Continue to wallet"]?.disabled === true, "drainer: continuing is locked behind the checkbox");
   check(/^http:\/\/localhost:3000\/scan#tx=[\w-]+$/.test(w.link), "drainer: the full report link carries the request", w.link);
@@ -295,7 +315,7 @@ async function main() {
   await page.logged(/Claim: rejected \(code 4001\)/);
   await page.noWarning();
   check((await tusdBalance()) === before && !(await page.log()).includes("transaction sent"), "drainer: rejecting keeps the tokens in the wallet");
-  check((await worker.eval("chrome.storage.local.get({ installToken: '' }).then((s) => s.installToken)")).startsWith("txsi_"), "the extension fetched an anonymous token by itself");
+  check((await token()).startsWith("txsi_"), "the extension fetched an anonymous token by itself");
 
   // A plain transfer: a notice, no question.
   await page.press("send");
@@ -433,6 +453,8 @@ async function main() {
   await elsewhere.logged(/Claim: rejected \(code 4001\)/);
   await elsewhere.noWarning();
 
+  await packaged(browserBin, apiUrl, demo("127.0.0.1"));
+
   // No API: the user is told, and nothing is waved through.
   stopApi();
   await popup.send("Page.reload");
@@ -445,6 +467,35 @@ async function main() {
   await page.click(w.buttons.Reject);
   await page.logged(/Send: rejected \(code 4001\)/);
   check(true, "server down: rejecting works");
+}
+
+/** The package that other people get: one server, no fields for another one, and an OK that can be taken back. */
+async function packaged(browserBin, server, demoUrl) {
+  const run = promisify(execFile);
+  const [zip, folder] = [join(work, "package.zip"), join(work, "package")];
+  await run(process.execPath, [join(ext, "scripts/package.mjs"), "--server", server, "--out", zip]);
+  await run("unzip", ["-q", zip, "-d", folder]);
+  const browser = await Browser.launch(browserBin, folder);
+  const options = await browser.target("page", (u) => u.endsWith("/src/options.html"));
+  const visible = (id) => options.eval(`document.getElementById(${JSON.stringify(id)}).checkVisibility()`);
+  await until("the package's question", () => visible("agree"));
+  const asked = await options.eval('document.getElementById("ask").innerText');
+  check(asked.includes("PublicNode") && !asked.includes("The server you choose"), "package: says who gets the requests", asked);
+  await options.press("agree");
+  await until("the package to connect", async () => /^Connected\. Networks: /.test(await options.eval('document.getElementById("connection").innerText')));
+  check(!(await visible("apiUrl")) && !(await visible("apiKey")) && !(await visible("dashboardUrl")), "package: works without any setup, and has no server or key fields");
+  const page = await browser.open(demoUrl);
+  await page.ready();
+  await page.press("permit");
+  let w = await page.warning();
+  check(w.text.includes("Don't sign this.") && !w.link, "package: a bad permit is stopped, without a link to a dashboard", w.text);
+  await page.click(w.buttons.Reject);
+  await page.noWarning();
+  await options.press("disagree");
+  await until("the question again", () => visible("agree"));
+  await page.press("permit");
+  w = await page.warning();
+  check(w.text.includes("TxShield is not turned on yet"), "package: after \"Turn off\" nothing is sent, and requests stop", w.text);
 }
 
 const deadline = setTimeout(() => {

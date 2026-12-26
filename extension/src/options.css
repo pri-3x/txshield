@@ -9,6 +9,14 @@ section { min-width: 0; padding: 24px; }
 h2 { font: 400 27px/1.1 var(--serif); }
 .about { margin-top: 6px; color: var(--ink-2); font-size: 15px; }
 label[for] { display: block; margin: 18px 0 6px; color: var(--ink); font-size: 15px; font-weight: 600; }
+main a { color: var(--accent); }
+#ask { margin-top: 32px; }
+dl { margin: 18px 0 0; }
+dt { margin-top: 14px; color: var(--ink); font-weight: 600; }
+dd { margin: 3px 0 0; font-size: 15px; }
+dl + .about { margin-top: 16px; }
+.agree { display: flex; flex-wrap: wrap; align-items: center; gap: 12px 20px; margin-top: 22px; }
+#disagree { margin-top: 18px; }
 input:not([type="radio"]) { width: 100%; height: 46px; padding: 0 14px; border: 1px solid var(--line-strong); border-radius: 12px; background: rgb(4 6 9 / .55); box-shadow: inset 0 1px 3px rgb(0 0 0 / .5); color: var(--ink); font: 15px ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; }
 input:not([type="radio"]):hover { border-color: var(--ink-3); }
 input[aria-invalid="true"] { border-color: rgb(var(--alert)); }

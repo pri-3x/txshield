@@ -250,7 +250,7 @@ describe("notice", () => {
 });
 
 describe("analyze", () => {
-  const settings = { ...lib.DEFAULTS, apiUrl: "https://api.example.org", apiKey: "k" };
+  const settings = { ...lib.DEFAULTS, agreed: true, apiUrl: "https://api.example.org", apiKey: "k" };
   it("posts the request with the key and returns the report", async () => {
     let seen;
     const fetchImpl = async (url, init) => {
@@ -277,7 +277,7 @@ describe("analyze", () => {
 });
 
 describe("analyze with an install token", () => {
-  const settings = { ...lib.DEFAULTS, apiUrl: "http://127.0.0.1:18080", apiKey: "" };
+  const settings = { ...lib.DEFAULTS, agreed: true, apiUrl: "http://127.0.0.1:18080", apiKey: "" };
   const memTokens = (initial = "") => {
     let v = initial;
     return { get: async () => v, set: async (t) => { v = t; }, peek: () => v };
@@ -338,7 +338,7 @@ describe("analyze with an install token", () => {
     const fetchImpl = (url, init) =>
       new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
     const res = await lib.analyze({ ...settings, timeoutMs: 30 }, {}, fetchImpl, memTokens("txsi_x"));
-    expect(res).toEqual({ ok: false, error: "The TxShield API did not answer in time." });
+    expect(res).toEqual({ ok: false, error: "The TxShield server did not answer in time." });
   });
 });
 
@@ -528,7 +528,7 @@ describe("reportLink", () => {
 });
 
 describe("analyze a signature", () => {
-  const settings = { ...lib.DEFAULTS, apiKey: "k" };
+  const settings = { ...lib.DEFAULTS, agreed: true, apiKey: "k" };
   it("uses the signature endpoint and explains an old server", async () => {
     const urls = [];
     const ok = await lib.analyze(settings, {}, async (url) => (urls.push(url), { ok: true, status: 200, json: async () => permit }), undefined, "signature");
@@ -543,7 +543,7 @@ describe("serverInfo", () => {
   const INFO = { version: "v1", chains: [{ chainId: 11155111, name: "sepolia" }] };
   const answer = (status, body) => ({ ok: status < 400, status, json: async () => body });
   const memory = (token = "") => ({ get: async () => token, set: async (t) => void (token = t) });
-  const settings = { apiUrl: "http://127.0.0.1:18080", apiKey: "" };
+  const settings = { agreed: true, apiUrl: "http://127.0.0.1:18080", apiKey: "" };
 
   it("reads the server's networks with the API key", async () => {
     const calls = [];
@@ -569,7 +569,7 @@ describe("serverInfo", () => {
   it("tells a refused key from a server that does not answer", async () => {
     expect(await lib.serverInfo({ ...settings, apiKey: "bad" }, async () => answer(401, {}), memory())).toEqual({ ok: false, status: 401 });
     expect(await lib.serverInfo(settings, async () => Promise.reject(new TypeError("Failed to fetch")), memory())).toEqual({ ok: false, status: 0 });
-    expect(await lib.serverInfo({ apiUrl: "javascript:alert(1)" })).toEqual({ ok: false, status: 0 });
+    expect(await lib.serverInfo({ agreed: true, apiUrl: "javascript:alert(1)" })).toEqual({ ok: false, status: 0 });
   });
 
   it("says to wait, not that a key is wrong, when the network got too many tokens", async () => {
@@ -611,5 +611,35 @@ describe("the warning's style", () => {
     expect(families.length).toBeGreaterThan(3);
     expect(new Set(families)).toEqual(new Set(["system-ui", "sans-serif", "monospace"]));
     expect(css.match(/\bfont(-family)?:/g)).toHaveLength(css.match(/font: [^;]*system-ui, sans-serif;|font-family: monospace;/g).length);
+  });
+});
+
+describe("consent", () => {
+  const { sync, local } = lib.STORED;
+
+  it("sends nothing before the user agreed", async () => {
+    const calls = [];
+    const doFetch = async (...a) => (calls.push(a), { ok: true, status: 200, json: async () => ({}) });
+    const tokens = { get: async () => "txsi_x", set: async () => {} };
+    const fresh = lib.settingsFrom(sync, local);
+    expect(fresh.agreed).toBe(false);
+    for (const settings of [fresh, { ...fresh, apiKey: "k" }, { apiUrl: "https://api.example.org" }]) {
+      expect(await lib.analyze(settings, { chainId: 1 }, doFetch, tokens)).toEqual({ ok: false, error: lib.NOT_AGREED });
+      expect(await lib.analyze(settings, {}, doFetch, tokens, "signature")).toEqual({ ok: false, error: lib.NOT_AGREED });
+      expect(await lib.serverInfo(settings, doFetch, tokens)).toEqual({ ok: false, status: 0 });
+    }
+    expect(calls).toEqual([]);
+  });
+
+  it("counts only an OK to what is sent today", () => {
+    expect(lib.settingsFrom(sync, { ...local, consent: lib.CONSENT }).agreed).toBe(true);
+    for (const consent of [0, lib.CONSENT - 1, lib.CONSENT + 1, true, String(lib.CONSENT), undefined]) {
+      expect(lib.settingsFrom(sync, { ...local, consent }).agreed, String(consent)).toBe(false);
+    }
+  });
+
+  it("does not take a synced OK from another device", () => {
+    expect(sync).not.toHaveProperty("consent");
+    expect(local).toHaveProperty("consent", 0);
   });
 });
