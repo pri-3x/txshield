@@ -42,6 +42,9 @@
 
   async function check(settings) {
     $("networks").hidden = true;
+    if (!settings.agreed) {
+      return state({ title: "TxShield is off.", text: "It needs your OK before it sends anything to be checked. Until then, every request stops and asks you first.", off: true, fix: "Read and turn on", action: openSettings });
+    }
     const base = lib.normalizeApiUrl(settings.apiUrl);
     if (!base || !(await store.allowed(base))) {
       return state({ title: "TxShield is not set up.", text: "Choose the server that checks your requests.", off: true, fix: "Open settings", action: openSettings });
@@ -54,7 +57,7 @@
       const refused = res.status === 401 || res.status === 403;
       return state({
         title: refused ? "The server refused the key." : "TxShield can’t check right now.",
-        text: `${refused ? `${base} needs a valid API key.` : `The server at ${base} is not answering.`} Until this is fixed, every request stops and asks you first.`,
+        text: `${refused ? `${base} needs a valid API key.` : `${lib.DEFAULTS.ownServer ? `The server at ${base}` : "The TxShield server"} is not answering.`} Until this is fixed, every request stops and asks you first.`,
         off: true,
         fix: refused ? "Open settings" : "Try again",
         action: refused ? openSettings : () => check(settings),

@@ -6,6 +6,9 @@
   const $ = (id) => document.getElementById(id);
   let saved = {};
 
+  // The packages for other people use one server; its address is not a choice.
+  for (const e of document.querySelectorAll("[data-build]")) e.hidden = (e.dataset.build === "own") !== lib.DEFAULTS.ownServer;
+
   function say(id, text, bad) {
     $(id).textContent = text;
     $(id).className = bad ? "err" : "";
@@ -22,7 +25,7 @@
       $(apiUrl ? "dashboardUrl" : "apiUrl").focus();
       return null;
     }
-    return { apiUrl, dashboardUrl, threshold: Number(document.querySelector('input[name="threshold"]:checked').value), apiKey: $("apiKey").value.trim() };
+    return { ...saved, apiUrl, dashboardUrl, threshold: Number(document.querySelector('input[name="threshold"]:checked').value), apiKey: $("apiKey").value.trim() };
   }
 
   async function connect(v) {
@@ -58,12 +61,25 @@
     connect(v);
   });
 
-  store.load().then(async (settings) => {
-    saved = settings;
+  /** Either the question whether anything may be sent, or the settings. */
+  async function show() {
+    const settings = (saved = await store.load());
+    $("title").textContent = settings.agreed ? "Settings" : "Turn on TxShield";
+    $("ask").hidden = settings.agreed;
+    $("form").hidden = !settings.agreed;
     for (const id of ["apiUrl", "dashboardUrl", "apiKey"]) $(id).value = settings[id];
     const level = document.querySelector(`input[name="threshold"][value="${Number(settings.threshold)}"]`) || document.querySelector('input[name="threshold"]');
     level.checked = true;
     const base = lib.normalizeApiUrl(settings.apiUrl);
-    if (base && (await store.allowed(base))) connect({ ...settings, apiUrl: base });
-  });
+    if (settings.agreed && base && (await store.allowed(base))) connect({ ...settings, apiUrl: base });
+  }
+
+  for (const [id, change] of [["agree", store.agree], ["disagree", store.disagree]]) {
+    $(id).addEventListener("click", async () => {
+      await change();
+      await show();
+      scrollTo(0, 0);
+    });
+  }
+  show();
 })();

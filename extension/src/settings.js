@@ -3,12 +3,12 @@ globalThis.TxShieldSettings = (function () {
   "use strict";
   const lib = globalThis.TxShieldLib;
 
-  async function load() {
-    const sync = await chrome.storage.sync.get({ apiUrl: lib.DEFAULTS.apiUrl, dashboardUrl: lib.DEFAULTS.dashboardUrl, threshold: lib.DEFAULTS.threshold });
-    // The API key stays on this device (not synced).
-    const local = await chrome.storage.local.get({ apiKey: "" });
-    return { ...sync, ...local };
-  }
+  const load = async () => lib.settingsFrom(await chrome.storage.sync.get(lib.STORED.sync), await chrome.storage.local.get(lib.STORED.local));
+
+  /** Records that the user agreed to what the settings page says is sent. */
+  const agree = () => chrome.storage.local.set({ consent: lib.CONSENT });
+  /** Takes it back: nothing is sent from now on. The anonymous token goes too. */
+  const disagree = () => chrome.storage.local.remove(["consent", "installToken"]);
 
   // The same anonymous token the background worker uses.
   const savedToken = {
@@ -23,5 +23,5 @@ globalThis.TxShieldSettings = (function () {
 
   const names = (info) => (info.chains || []).map((c) => lib.chainName(c.chainId));
 
-  return { load, savedToken, allowed, requestAccess, names };
+  return { load, agree, disagree, savedToken, allowed, requestAccess, names };
 })();

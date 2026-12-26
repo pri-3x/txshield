@@ -13,6 +13,12 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **The extension asks before it sends anything** (0.4.0). The page that opens
+  after the installation says what is sent and who gets it. Until the user agrees,
+  no server is contacted and requests to the wallet stop. "Turn off" takes the OK
+  back. People who update are asked once.
+- [A privacy policy](docs/privacy.md), and the texts and pictures for the Chrome
+  Web Store ([extension/store](extension/store/listing.md)).
 - **Checks for the scams in use today** ([docs/scams.md](docs/scams.md)), with a
   test scenario for each, next to the honest request it imitates (63 scenarios,
   before 19). Eleven new rules:

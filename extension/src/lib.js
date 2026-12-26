@@ -19,7 +19,28 @@
     // The wallet is waiting: a check that takes longer than this is reported
     // as "could not be checked" and the user decides.
     timeoutMs: 8000,
+    // false in the packages for other people: they use one server, and the
+    // settings page has no fields for another one.
+    ownServer: true,
   });
+
+  // What people agree to before anything is sent (src/options.html). Raise it
+  // when more is sent, or to someone else: everyone is then asked again.
+  const CONSENT = 1;
+  const NOT_AGREED = "TxShield is not turned on yet: it needs your OK before it sends anything to be checked. Click the TxShield button in your browser's toolbar.";
+
+  /** What is stored, with the value for a new install. Keys and the OK stay on this device. */
+  const STORED = Object.freeze({
+    sync: { apiUrl: DEFAULTS.apiUrl, dashboardUrl: DEFAULTS.dashboardUrl, threshold: DEFAULTS.threshold },
+    local: { apiKey: "", consent: 0 },
+  });
+
+  /** The settings to use, from what is stored. */
+  function settingsFrom(sync, local) {
+    const { consent, ...rest } = { ...DEFAULTS, ...sync, ...local };
+    const fixed = DEFAULTS.ownServer ? {} : { apiUrl: DEFAULTS.apiUrl, dashboardUrl: DEFAULTS.dashboardUrl, apiKey: "" };
+    return { ...rest, ...fixed, agreed: consent === CONSENT };
+  }
 
   const CHAIN_SYMBOL = { 1: "ETH", 10: "ETH", 8453: "ETH", 42161: "ETH", 17000: "ETH", 11155111: "ETH", 31337: "ETH", 56: "BNB", 137: "POL" };
   const CHAIN_NAME = { 1: "Ethereum", 10: "OP Mainnet", 56: "BNB Smart Chain", 137: "Polygon", 8453: "Base", 17000: "Holesky", 42161: "Arbitrum One", 11155111: "Sepolia", 31337: "Anvil (local)" };
@@ -287,9 +308,11 @@
   /**
    * Asks the server what it is and which networks it has. Never throws.
    * Resolves to {ok, info} or {ok: false, status}; status 0 means no answer,
-   * and 429 that this network has to wait before it gets a token.
+   * and 429 that this network has to wait before it gets a token. Contacts
+   * nobody before the user agreed.
    */
   async function serverInfo(settings, fetchImpl, tokens) {
+    if (!settings.agreed) return { ok: false, status: 0 };
     const base = normalizeApiUrl(settings.apiUrl);
     if (!base) return { ok: false, status: 0 };
     const doFetch = fetchImpl || fetch;
@@ -318,9 +341,11 @@
   /**
    * Sends a check to the API. Never throws. tokens ({get, set}, optional)
    * stores the anonymous install token used when no API key is configured.
-   * kind is "transaction" (default) or "signature".
+   * kind is "transaction" (default) or "signature". Sends nothing before the
+   * user agreed.
    */
   async function analyze(settings, request, fetchImpl, tokens, kind) {
+    if (!settings.agreed) return { ok: false, error: NOT_AGREED };
     const path = API_PATH[kind || "transaction"];
     if (!path) return { ok: false, error: "Unknown kind of check." };
     const base = normalizeApiUrl(settings.apiUrl);
@@ -353,7 +378,7 @@
       return { ok: true, report: body, elapsedMs: Date.now() - started };
     } catch (e) {
       const aborted = e && e.name === "AbortError";
-      return { ok: false, error: aborted ? "The TxShield API did not answer in time." : "Could not reach the TxShield API. Check the API URL in the extension settings." };
+      return { ok: false, error: aborted ? "The TxShield server did not answer in time." : `Could not reach the TxShield server.${DEFAULTS.ownServer ? " Check its address in the extension settings." : " Try again in a minute."}` };
     } finally {
       clearTimeout(timer);
     }
@@ -781,5 +806,5 @@
     };
   }
 
-  return { DEFAULTS, ASKED_TOO_OFTEN, normalizeApiUrl, parseChainId, toApiRequest, toSignatureRequest, toBatchRequest, toCheck, reportLink, analyze, serverInfo, chainName, blindSpot, decide, viewModel, signatureViewModel, notice, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
+  return { DEFAULTS, CONSENT, NOT_AGREED, STORED, settingsFrom, ASKED_TOO_OFTEN, normalizeApiUrl, parseChainId, toApiRequest, toSignatureRequest, toBatchRequest, toCheck, reportLink, analyze, serverInfo, chainName, blindSpot, decide, viewModel, signatureViewModel, notice, targetLabel, formatUnits, cleanText, shortHex, describeAsset };
 });
