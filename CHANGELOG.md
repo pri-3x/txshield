@@ -13,6 +13,9 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **A public website** ([website/](website)): one page that shows real warnings next to
+  the raw requests, how to install the extension, and what it does not catch. It has
+  no trackers and loads nothing from other sites. GitHub Pages serves it.
 - **The extension asks before it sends anything** (0.4.0). The page that opens
   after the installation says what is sent and who gets it. Until the user agrees,
   no server is contacted and requests to the wallet stop. "Turn off" takes the OK
