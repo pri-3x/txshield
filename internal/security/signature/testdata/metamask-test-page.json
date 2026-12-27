@@ -1,0 +1,224 @@
+[
+ {
+  "name": "Eth Sign / SIGN",
+  "method": "eth_sign",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "0x879a053d4800c6354e76c7985a865d2922c82fb5b3f4577b2fe08b998954f2e0"
+  ]
+ },
+ {
+  "name": "Malformed Signatures / EMPTY DOMAIN",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"domain\":{},\"message\":{\"contents\":\"Hello, Bob!\",\"from\":{\"name\":\"Cow\",\"wallets\":[\"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826\",\"0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF\"]},\"to\":[{\"name\":\"Bob\",\"wallets\":[\"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB\",\"0xB0BdaBea57B0BDABeA57b0bdABEA57b0BDabEa57\",\"0xB0B0b0b0b0b0B000000000000000000000000000\"]}],\"attachment\":\"0x\"},\"primaryType\":\"Mail\",\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Group\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"members\",\"type\":\"Person[]\"}],\"Mail\":[{\"name\":\"from\",\"type\":\"Person\"},{\"name\":\"to\",\"type\":\"Person[]\"},{\"name\":\"contents\",\"type\":\"string\"},{\"name\":\"attachment\",\"type\":\"bytes\"}],\"Person\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"wallets\",\"type\":\"address[]\"}]}}"
+  ]
+ },
+ {
+  "name": "Malformed Signatures / EXTRA DATA NOT TYPED",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"domain\":{\"chainId\":1,\"name\":\"Seaport\",\"version\":\"1.5\",\"verifyingContract\":\"0x00000000000000ADc04C56Bf30aC9d3c0aAF14dC\"},\"message\":{\"name\":\"Hello, Bob!\",\"extraData\":\"This data is not typed!\"},\"primaryType\":\"Wallet\",\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Wallet\":[{\"name\":\"name\",\"type\":\"string\"}]}}"
+  ]
+ },
+ {
+  "name": "Malformed Signatures / INVALID PRIMARY TYPE",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"domain\":{\"chainId\":1,\"name\":\"Seaport\",\"version\":\"1.5\",\"verifyingContract\":\"0x00000000000000ADc04C56Bf30aC9d3c0aAF14dC\"},\"message\":{\"name\":\"Hello, Bob!\"},\"primaryType\":\"Non-Existent\",\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Wallet\":[{\"name\":\"name\",\"type\":\"string\"}]}}"
+  ]
+ },
+ {
+  "name": "Malformed Signatures / INVALID TYPE",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"primaryType\":\"OrderComponents\",\"domain\":{\"chainId\":1,\"name\":\"Seaport\",\"version\":\"1.5\",\"verifyingContract\":\"0x00000000000000ADc04C56Bf30aC9d3c0aAF14dC\"},\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"OrderComponents\":[{\"name\":\"consideration\",\"type\":\"ConsiderationItem[+\"}]},\"message\":{\"consideration\":[{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"1950000000000000\",\"endAmount\":\"1950000000000000\",\"recipient\":\"0x0000000000000000000000000000000000000000\"}]}}"
+  ]
+ },
+ {
+  "name": "Malformed Signatures / INVALID VERIFYING CONTRACT TYPE",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"domain\":{\"chainId\":1,\"name\":\"Seaport\",\"version\":\"1.5\",\"verifyingContract\":1},\"message\":{\"name\":\"Hello, Bob!\"},\"primaryType\":\"Wallet\",\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Wallet\":[{\"name\":\"name\",\"type\":\"string\"}]}}"
+  ]
+ },
+ {
+  "name": "Malformed Signatures / NO PRIMARY TYPE DEFINED",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"domain\":{\"chainId\":1,\"name\":\"Seaport\",\"version\":\"1.5\",\"verifyingContract\":\"0x00000000000000ADc04C56Bf30aC9d3c0aAF14dC\"},\"message\":{\"contents\":\"Hello, Bob!\",\"from\":{\"name\":\"Cow\",\"wallets\":[\"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826\",\"0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF\"]},\"to\":[{\"name\":\"Bob\",\"wallets\":[\"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB\",\"0xB0BdaBea57B0BDABeA57b0bdABEA57b0BDabEa57\",\"0xB0B0b0b0b0b0B000000000000000000000000000\"]}]},\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Group\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"members\",\"type\":\"Person[]\"}],\"Mail\":[{\"name\":\"from\",\"type\":\"Person\"},{\"name\":\"to\",\"type\":\"Person[]\"},{\"name\":\"contents\",\"type\":\"string\"}],\"Person\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"wallets\",\"type\":\"address[]\"}]}}"
+  ]
+ },
+ {
+  "name": "PPOM - Malicious Batching and Queueing / SIGN MALICIOUS X10 BATCH",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Permit\":[{\"name\":\"owner\",\"type\":\"address\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"value\",\"type\":\"uint256\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"}]},\"primaryType\":\"Permit\",\"domain\":{\"name\":\"USD Coin\",\"verifyingContract\":\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\",\"chainId\":1,\"version\":\"2\"},\"message\":{\"owner\":\"0x28c6c06298d514db089934071355e5743bf21d60\",\"spender\":\"0x1661F1B207629e4F385DA89cFF535C8E5Eb23Ee3\",\"value\":\"1033366316628\",\"nonce\":1,\"deadline\":1678709555}}"
+  ]
+ },
+ {
+  "name": "PPOM - Malicious Transactions and Signatures / MALICIOUS SEAPORT",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"types\":{\"OrderComponents\":[{\"name\":\"offerer\",\"type\":\"address\"},{\"name\":\"zone\",\"type\":\"address\"},{\"name\":\"offer\",\"type\":\"OfferItem[]\"},{\"name\":\"consideration\",\"type\":\"ConsiderationItem[]\"},{\"name\":\"orderType\",\"type\":\"uint8\"},{\"name\":\"startTime\",\"type\":\"uint256\"},{\"name\":\"endTime\",\"type\":\"uint256\"},{\"name\":\"zoneHash\",\"type\":\"bytes32\"},{\"name\":\"salt\",\"type\":\"uint256\"},{\"name\":\"conduitKey\",\"type\":\"bytes32\"},{\"name\":\"counter\",\"type\":\"uint256\"}],\"OfferItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"}],\"ConsiderationItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"},{\"name\":\"recipient\",\"type\":\"address\"}],\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}]},\"domain\":{\"name\":\"Seaport\",\"version\":\"1.1\",\"chainId\":1,\"verifyingContract\":\"0x00000000006c3852cbef3e08e8df289169ede581\"},\"primaryType\":\"OrderComponents\",\"message\":{\"offerer\":\"0x5a6f5477bdeb7801ba137a9f0dc39c0599bac994\",\"zone\":\"0x004c00500000ad104d7dbd00e3ae0a5c00560c00\",\"offer\":[{\"itemType\":\"2\",\"token\":\"0x60e4d786628fea6478f785a6d7e704777c86a7c6\",\"identifierOrCriteria\":\"26464\",\"startAmount\":\"1\",\"endAmount\":\"1\"},{\"itemType\":\"2\",\"token\":\"0x60e4d786628fea6478f785a6d7e704777c86a7c6\",\"identifierOrCriteria\":\"7779\",\"startAmount\":\"1\",\"endAmount\":\"1\"},{\"itemType\":\"2\",\"token\":\"0x60e4d786628fea6478f785a6d7e704777c86a7c6\",\"identifierOrCriteria\":\"4770\",\"startAmount\":\"1\",\"endAmount\":\"1\"},{\"itemType\":\"2\",\"token\":\"0xba30e5f9bb24caa003e9f2f0497ad287fdf95623\",\"identifierOrCriteria\":\"9594\",\"startAmount\":\"1\",\"endAmount\":\"1\"},{\"itemType\":\"2\",\"token\":\"0xba30e5f9bb24caa003e9f2f0497ad287fdf95623\",\"identifierOrCriteria\":\"2118\",\"startAmount\":\"1\",\"endAmount\":\"1\"},{\"itemType\":\"2\",\"token\":\"0xba30e5f9bb24caa003e9f2f0497ad287fdf95623\",\"identifierOrCriteria\":\"1753\",\"startAmount\":\"1\",\"endAmount\":\"1\"}],\"consideration\":[{\"itemType\":\"2\",\"token\":\"0x60e4d786628fea6478f785a6d7e704777c86a7c6\",\"identifierOrCriteria\":\"26464\",\"startAmount\":\"1\",\"endAmount\":\"1\",\"recipient\":\"0xdfdc0b1cf8e9950d6a860af6501c4fecf7825cc1\"},{\"itemType\":\"2\",\"token\":\"0x60e4d786628fea6478f785a6d7e704777c86a7c6\",\"identifierOrCriteria\":\"7779\",\"startAmount\":\"1\",\"endAmount\":\"1\",\"recipient\":\"0xdfdc0b1cf8e9950d6a860af6501c4fecf7825cc1\"},{\"itemType\":\"2\",\"token\":\"0x60e4d786628fea6478f785a6d7e704777c86a7c6\",\"identifierOrCriteria\":\"4770\",\"startAmount\":\"1\",\"endAmount\":\"1\",\"recipient\":\"0xdfdc0b1cf8e9950d6a860af6501c4fecf7825cc1\"},{\"itemType\":\"2\",\"token\":\"0xba30e5f9bb24caa003e9f2f0497ad287fdf95623\",\"identifierOrCriteria\":\"9594\",\"startAmount\":\"1\",\"endAmount\":\"1\",\"recipient\":\"0xdfdc0b1cf8e9950d6a860af6501c4fecf7825cc1\"},{\"itemType\":\"2\",\"token\":\"0xba30e5f9bb24caa003e9f2f0497ad287fdf95623\",\"identifierOrCriteria\":\"2118\",\"startAmount\":\"1\",\"endAmount\":\"1\",\"recipient\":\"0xdfdc0b1cf8e9950d6a860af6501c4fecf7825cc1\"},{\"itemType\":\"2\",\"token\":\"0xba30e5f9bb24caa003e9f2f0497ad287fdf95623\",\"identifierOrCriteria\":\"1753\",\"startAmount\":\"1\",\"endAmount\":\"1\",\"recipient\":\"0xdfdc0b1cf8e9950d6a860af6501c4fecf7825cc1\"}],\"orderType\":\"2\",\"startTime\":\"1681810415\",\"endTime\":\"1681983215\",\"zoneHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"salt\":\"1550213294656772168494388599483486699884316127427085531712538817979596\",\"conduitKey\":\"0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000\",\"counter\":\"0\"}}"
+  ]
+ },
+ {
+  "name": "PPOM - Malicious Transactions and Signatures / MALICIOUS TRADE ORDER",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"types\":{\"ERC721Order\":[{\"type\":\"uint8\",\"name\":\"direction\"},{\"type\":\"address\",\"name\":\"maker\"},{\"type\":\"address\",\"name\":\"taker\"},{\"type\":\"uint256\",\"name\":\"expiry\"},{\"type\":\"uint256\",\"name\":\"nonce\"},{\"type\":\"address\",\"name\":\"erc20Token\"},{\"type\":\"uint256\",\"name\":\"erc20TokenAmount\"},{\"type\":\"Fee[]\",\"name\":\"fees\"},{\"type\":\"address\",\"name\":\"erc721Token\"},{\"type\":\"uint256\",\"name\":\"erc721TokenId\"},{\"type\":\"Property[]\",\"name\":\"erc721TokenProperties\"}],\"Fee\":[{\"type\":\"address\",\"name\":\"recipient\"},{\"type\":\"uint256\",\"name\":\"amount\"},{\"type\":\"bytes\",\"name\":\"feeData\"}],\"Property\":[{\"type\":\"address\",\"name\":\"propertyValidator\"},{\"type\":\"bytes\",\"name\":\"propertyData\"}],\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}]},\"domain\":{\"name\":\"ZeroEx\",\"version\":\"1.0.0\",\"chainId\":\"1\",\"verifyingContract\":\"0xdef1c0ded9bec7f1a1670819833240f027b25eff\"},\"primaryType\":\"ERC721Order\",\"message\":{\"direction\":\"0\",\"maker\":\"0x28c6c06298d514db089934071355e5743bf21d60\",\"taker\":\"0x5FbDB2315678afecb367f032d93F642f64180aa3\",\"expiry\":\"2524604400\",\"nonce\":\"100131415900000000000000000000000000000083840314483690155566137712510085002484\",\"erc20Token\":\"0xc02aaa39b223fe8d0a0e5c4f27ead9083c756cc2\",\"erc20TokenAmount\":\"42000000000000\",\"fees\":[],\"erc721Token\":\"0x8a90CAb2b38dba80c64b7734e58Ee1dB38B8992e\",\"erc721TokenId\":\"2516\",\"erc721TokenProperties\":[]}}"
+  ]
+ },
+ {
+  "name": "PPOM - Malicious Warning Bypasses / MALICIOUS PERMIT WITH INTEGER ADDRESS",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Permit\":[{\"name\":\"owner\",\"type\":\"address\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"value\",\"type\":\"uint256\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"}]},\"primaryType\":\"Permit\",\"domain\":{\"name\":\"USD Coin\",\"verifyingContract\":\"917551056842671309452305380979543736893630245704\",\"chainId\":1,\"version\":\"2\"},\"message\":{\"owner\":\"0x28c6c06298d514db089934071355e5743bf21d60\",\"spender\":\"0x1661F1B207629e4F385DA89cFF535C8E5Eb23Ee3\",\"value\":\"1033366316628\",\"nonce\":1,\"deadline\":1678709555}}"
+  ]
+ },
+ {
+  "name": "Personal Sign / SIGN",
+  "method": "personal_sign",
+  "params": [
+   "0x4578616d706c652060706572736f6e616c5f7369676e60206d657373616765",
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "Example password"
+  ]
+ },
+ {
+  "name": "Sign In With Ethereum / SIGN IN WITH ETHEREUM",
+  "method": "personal_sign",
+  "params": [
+   "0x3132372e302e302e313a36303138352077616e747320796f7520746f207369676e20696e207769746820796f757220457468657265756d206163636f756e743a0a3078323863366330363239386435313464623038393933343037313335356535373433626632316436300a0a492061636365707420746865204d6574614d61736b205465726d73206f6620536572766963653a2068747470733a2f2f636f6d6d756e6974792e6d6574616d61736b2e696f2f746f730a0a5552493a2068747470733a2f2f3132372e302e302e313a36303138350a56657273696f6e3a20310a436861696e2049443a20310a4e6f6e63653a2033323839313735370a4973737565642041743a20323032312d30392d33305431363a32353a32342e3030305a",
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "Example password"
+  ],
+  "origin": "https://127.0.0.1:60185"
+ },
+ {
+  "name": "Sign In With Ethereum / SIGN IN WITH ETHEREUM (BAD ACCOUNT)",
+  "method": "personal_sign",
+  "params": [
+   "0x3132372e302e302e313a36303138332077616e747320796f7520746f207369676e20696e207769746820796f757220457468657265756d206163636f756e743a0a3078303030303030303030303030303030303030303030303030303030303030303030303030303030300a0a492061636365707420746865204d6574614d61736b205465726d73206f6620536572766963653a2068747470733a2f2f636f6d6d756e6974792e6d6574616d61736b2e696f2f746f730a0a5552493a2068747470733a2f2f3132372e302e302e313a36303138330a56657273696f6e3a20310a436861696e2049443a20310a4e6f6e63653a2033323839313735370a4973737565642041743a20323032312d30392d33305431363a32353a32342e3030305a0a5265736f75726365733a0a2d20697066733a2f2f516d653773733341525667787636725871565069696b4d4a3875324e4c676d67737a673133705972444b456f69750a2d2068747470733a2f2f6578616d706c652e636f6d2f6d792d776562322d636c61696d2e6a736f6e",
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "Example password"
+  ],
+  "origin": "https://127.0.0.1:60183"
+ },
+ {
+  "name": "Sign In With Ethereum / SIGN IN WITH ETHEREUM (BAD DOMAIN)",
+  "method": "personal_sign",
+  "params": [
+   "0x6d6574616d61736b2e6261646163746f722e696f2077616e747320796f7520746f207369676e20696e207769746820796f757220457468657265756d206163636f756e743a0a3078323863366330363239386435313464623038393933343037313335356535373433626632316436300a0a492061636365707420746865204d6574614d61736b205465726d73206f6620536572766963653a2068747470733a2f2f636f6d6d756e6974792e6d6574616d61736b2e696f2f746f730a0a5552493a2068747470733a2f2f6d6574616d61736b2e6261646163746f722e696f0a56657273696f6e3a20310a436861696e2049443a20310a4e6f6e63653a2033323839313735370a4973737565642041743a20323032312d30392d33305431363a32353a32342e3030305a0a5265736f75726365733a0a2d20697066733a2f2f516d653773733341525667787636725871565069696b4d4a3875324e4c676d67737a673133705972444b456f69750a2d2068747470733a2f2f6578616d706c652e636f6d2f6d792d776562322d636c61696d2e6a736f6e",
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "Example password"
+  ],
+  "origin": "https://127.0.0.1:60183"
+ },
+ {
+  "name": "Sign In With Ethereum / SIGN IN WITH ETHEREUM (MALFORMED)",
+  "method": "personal_sign",
+  "params": [
+   "0x3132372e302e302e313a36303138352077616e747320796f7520746f207369676e20696e207769746820796f757220457468657265756d206163636f756e743a0a3078323863366330363239386435313464623038393933343037313335356535373433626632316436300a0a492061636365707420746865204d6574614d61736b205465726d73206f6620536572766963653a2068747470733a2f2f636f6d6d756e6974792e6d6574616d61736b2e696f2f746f730a0a56657273696f6e3a20310a4e6f6e63653a2033323839313735370a4973737565642041743a20323032312d30392d33305431363a32353a32345a",
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "Example password"
+  ],
+  "origin": "https://metamask.github.io"
+ },
+ {
+  "name": "Sign In With Ethereum / SIGN IN WITH ETHEREUM (W/ RESOURCES)",
+  "method": "personal_sign",
+  "params": [
+   "0x3132372e302e302e313a36303138342077616e747320796f7520746f207369676e20696e207769746820796f757220457468657265756d206163636f756e743a0a3078323863366330363239386435313464623038393933343037313335356535373433626632316436300a0a492061636365707420746865204d6574614d61736b205465726d73206f6620536572766963653a2068747470733a2f2f636f6d6d756e6974792e6d6574616d61736b2e696f2f746f730a0a5552493a2068747470733a2f2f3132372e302e302e313a36303138340a56657273696f6e3a20310a436861696e2049443a20310a4e6f6e63653a2033323839313735370a4973737565642041743a20323032312d30392d33305431363a32353a32342e3030305a0a4e6f74204265666f72653a20323032322d30332d31375431323a34353a31332e3631305a0a526571756573742049443a20736f6d655f69640a5265736f75726365733a0a2d20697066733a2f2f516d653773733341525667787636725871565069696b4d4a3875324e4c676d67737a673133705972444b456f69750a2d2068747470733a2f2f6578616d706c652e636f6d2f6d792d776562322d636c61696d2e6a736f6e",
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "Example password"
+  ],
+  "origin": "https://127.0.0.1:60184"
+ },
+ {
+  "name": "Sign Permit / SIGN",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"primaryType\":\"Permit\",\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Permit\":[{\"name\":\"owner\",\"type\":\"address\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"value\",\"type\":\"uint256\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"deadline\",\"type\":\"uint256\"}]},\"domain\":{\"chainId\":1,\"name\":\"MyToken\",\"verifyingContract\":\"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC\",\"version\":\"1\"},\"message\":{\"owner\":\"0x28c6c06298d514db089934071355e5743bf21d60\",\"spender\":\"0x5B38Da6a701c568545dCfcB03FcB875f56beddC4\",\"value\":3000,\"nonce\":0,\"deadline\":50000000000}}"
+  ]
+ },
+ {
+  "name": "Sign Typed Data / SIGN",
+  "method": "eth_signTypedData",
+  "params": [
+   [
+    {
+     "type": "string",
+     "name": "Message",
+     "value": "Hi, Alice!"
+    },
+    {
+     "type": "uint32",
+     "name": "A number",
+     "value": "1337"
+    }
+   ],
+   "0x28c6c06298d514db089934071355e5743bf21d60"
+  ]
+ },
+ {
+  "name": "Sign Typed Data V3 / SIGN",
+  "method": "eth_signTypedData_v3",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Person\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"wallet\",\"type\":\"address\"}],\"Mail\":[{\"name\":\"from\",\"type\":\"Person\"},{\"name\":\"to\",\"type\":\"Person\"},{\"name\":\"contents\",\"type\":\"string\"}]},\"primaryType\":\"Mail\",\"domain\":{\"name\":\"Ether Mail\",\"version\":\"1\",\"chainId\":1,\"verifyingContract\":\"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC\"},\"message\":{\"from\":{\"name\":\"Cow\",\"wallet\":\"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826\"},\"to\":{\"name\":\"Bob\",\"wallet\":\"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB\"},\"contents\":\"Hello, Bob!\"}}"
+  ]
+ },
+ {
+  "name": "Sign Typed Data V4 / SIGN",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"domain\":{\"chainId\":\"1\",\"name\":\"Ether Mail\",\"verifyingContract\":\"0xCcCCccccCCCCcCCCCCCcCcCccCcCCCcCcccccccC\",\"version\":\"1\"},\"message\":{\"contents\":\"Hello, Bob!\",\"from\":{\"name\":\"Cow\",\"wallets\":[\"0xCD2a3d9F938E13CD947Ec05AbC7FE734Df8DD826\",\"0xDeaDbeefdEAdbeefdEadbEEFdeadbeEFdEaDbeeF\"]},\"to\":[{\"name\":\"Bob\",\"wallets\":[\"0xbBbBBBBbbBBBbbbBbbBbbbbBBbBbbbbBbBbbBBbB\",\"0xB0BdaBea57B0BDABeA57b0bdABEA57b0BDabEa57\",\"0xB0B0b0b0b0b0B000000000000000000000000000\"]}],\"attachment\":\"0x\"},\"primaryType\":\"Mail\",\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"Group\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"members\",\"type\":\"Person[]\"}],\"Mail\":[{\"name\":\"from\",\"type\":\"Person\"},{\"name\":\"to\",\"type\":\"Person[]\"},{\"name\":\"contents\",\"type\":\"string\"},{\"name\":\"attachment\",\"type\":\"bytes\"}],\"Person\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"wallets\",\"type\":\"address[]\"}]}}"
+  ]
+ },
+ {
+  "name": "Sign Typed Data Variants / BLUR - ORDER",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"primaryType\":\"Order\",\"types\":{\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}],\"MakerFee\":[{\"name\":\"recipient\",\"type\":\"address\"},{\"name\":\"rate\",\"type\":\"uint256\"}],\"Order\":[{\"name\":\"assetType\",\"type\":\"uint8\"},{\"name\":\"collection\",\"type\":\"address\"},{\"name\":\"expirationTime\",\"type\":\"uint256\"},{\"name\":\"listingsRoot\",\"type\":\"bytes32\"},{\"name\":\"makerFee\",\"type\":\"MakerFee\"},{\"name\":\"nonce\",\"type\":\"uint256\"},{\"name\":\"numberOfListings\",\"type\":\"uint256\"},{\"name\":\"orderType\",\"type\":\"uint8\"},{\"name\":\"salt\",\"type\":\"uint256\"},{\"name\":\"trader\",\"type\":\"address\"}]},\"domain\":{\"name\":\"Blur Exchange\",\"version\":\"1.0\",\"chainId\":1,\"verifyingContract\":\"0xb2ecfe4e4d61f8790bbb9de2d1259b9e2410cea5\"},\"message\":{\"assetType\":\"0\",\"collection\":\"0x8a90cab2b38dba80c64b7734e58ee1db38b8992e\",\"expirationTime\":\"1739484503\",\"listingsRoot\":\"0xf5126e36e0cf3f8ccdf8e3d76c1501c706c15a029fb8139bca7b536776e9eafe\",\"makerFee\":{\"recipient\":\"0x0000000000000000000000000000000000000000\",\"rate\":\"0\"},\"nonce\":\"0\",\"numberOfListings\":\"1\",\"orderType\":\"1\",\"salt\":\"106171581059276559763059578085820161781\",\"trader\":\"0x28c6c06298d514db089934071355e5743bf21d60\"}}"
+  ]
+ },
+ {
+  "name": "Sign Typed Data Variants / PERMITBATCH",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"primaryType\":\"PermitBatch\",\"types\":{\"PermitBatch\":[{\"name\":\"details\",\"type\":\"PermitDetails[]\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"sigDeadline\",\"type\":\"uint256\"}],\"PermitDetails\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"amount\",\"type\":\"uint160\"},{\"name\":\"expiration\",\"type\":\"uint48\"},{\"name\":\"nonce\",\"type\":\"uint48\"}],\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}]},\"domain\":{\"chainId\":1,\"name\":\"Permit2\",\"verifyingContract\":\"0x000000000022d473030f116ddee9f6b43ac78ba3\",\"version\":\"1\"},\"message\":{\"details\":[{\"token\":\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\",\"amount\":\"1461501637330902918203684832716283019655932542975\",\"expiration\":\"1722887542\",\"nonce\":\"5\"},{\"token\":\"0xb0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\",\"amount\":\"98765432109876543210\",\"expiration\":\"1722887642\",\"nonce\":\"6\"}],\"spender\":\"0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad\",\"sigDeadline\":\"1720297342\"}}"
+  ]
+ },
+ {
+  "name": "Sign Typed Data Variants / PERMITSINGLE",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"primaryType\":\"PermitSingle\",\"types\":{\"PermitSingle\":[{\"name\":\"details\",\"type\":\"PermitDetails\"},{\"name\":\"spender\",\"type\":\"address\"},{\"name\":\"sigDeadline\",\"type\":\"uint256\"}],\"PermitDetails\":[{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"amount\",\"type\":\"uint160\"},{\"name\":\"expiration\",\"type\":\"uint48\"},{\"name\":\"nonce\",\"type\":\"uint48\"}],\"EIP712Domain\":[{\"name\":\"name\",\"type\":\"string\"},{\"name\":\"version\",\"type\":\"string\"},{\"name\":\"chainId\",\"type\":\"uint256\"},{\"name\":\"verifyingContract\",\"type\":\"address\"}]},\"domain\":{\"chainId\":1,\"name\":\"Permit2\",\"verifyingContract\":\"0x000000000022d473030f116ddee9f6b43ac78ba3\",\"version\":\"1\"},\"message\":{\"details\":{\"token\":\"0xa0b86991c6218b36c1d19d4a2e9eb0ce3606eb48\",\"amount\":\"1461501637330902918203684832716283019655932542975\",\"expiration\":\"1722887542\",\"nonce\":\"5\"},\"spender\":\"0x3fc91a3afd70395cd496c647d5a6cc9d4b2b7fad\",\"sigDeadline\":\"1720297342\"}}"
+  ]
+ },
+ {
+  "name": "Sign Typed Data Variants / SEAPORT - BULKORDER",
+  "method": "eth_signTypedData_v4",
+  "params": [
+   "0x28c6c06298d514db089934071355e5743bf21d60",
+   "{\"primaryType\":\"BulkOrder\",\"types\":{\"BulkOrder\":[{\"name\":\"tree\",\"type\":\"OrderComponents[][]\"}],\"OrderComponents\":[{\"name\":\"offerer\",\"type\":\"address\"},{\"name\":\"zone\",\"type\":\"address\"},{\"name\":\"offer\",\"type\":\"OfferItem[]\"},{\"name\":\"consideration\",\"type\":\"ConsiderationItem[]\"},{\"name\":\"orderType\",\"type\":\"uint8\"},{\"name\":\"startTime\",\"type\":\"uint256\"},{\"name\":\"endTime\",\"type\":\"uint256\"},{\"name\":\"zoneHash\",\"type\":\"bytes32\"},{\"name\":\"salt\",\"type\":\"uint256\"},{\"name\":\"conduitKey\",\"type\":\"bytes32\"},{\"name\":\"counter\",\"type\":\"uint256\"}],\"OfferItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"}],\"ConsiderationItem\":[{\"name\":\"itemType\",\"type\":\"uint8\"},{\"name\":\"token\",\"type\":\"address\"},{\"name\":\"identifierOrCriteria\",\"type\":\"uint256\"},{\"name\":\"startAmount\",\"type\":\"uint256\"},{\"name\":\"endAmount\",\"type\":\"uint256\"},{\"name\":\"recipient\",\"type\":\"address\"}]},\"domain\":{\"name\":\"Seaport\",\"version\":\"1.5\",\"chainId\":1,\"verifyingContract\":\"0x00000000000000ADc04C56Bf30aC9d3c0aAF14dC\"},\"message\":{\"tree\":[[{\"offerer\":\"0x28c6c06298d514db089934071355e5743bf21d60\",\"offer\":[{\"itemType\":\"2\",\"token\":\"0xafd4896984CA60d2feF66136e57f958dCe9482d5\",\"identifierOrCriteria\":\"2104\",\"startAmount\":\"1\",\"endAmount\":\"1\"}],\"consideration\":[{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"900000000000000000\",\"endAmount\":\"900000000000000000\",\"recipient\":\"0x28c6c06298d514db089934071355e5743bf21d60\"},{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"25000000000000000\",\"endAmount\":\"25000000000000000\",\"recipient\":\"0x0000a26b00c1F0DF003000390027140000fAa719\"},{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"75000000000000000\",\"endAmount\":\"75000000000000000\",\"recipient\":\"0x839221C3F9dce0ef5318356c447F8192eD04d38C\"}],\"startTime\":\"1705733618\",\"endTime\":\"1708411897\",\"orderType\":\"0\",\"zone\":\"0x004C00500000aD104D7DBd00e3ae0A5C00560C00\",\"zoneHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"salt\":\"24446860302761739304752683030156737591518664810215442929806792077947493999137\",\"conduitKey\":\"0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000\",\"totalOriginalConsiderationItems\":\"3\",\"counter\":\"0\"},{\"offerer\":\"0x28c6c06298d514db089934071355e5743bf21d60\",\"offer\":[{\"itemType\":\"2\",\"token\":\"0xafd4896984CA60d2feF66136e57f958dCe9482d5\",\"identifierOrCriteria\":\"2103\",\"startAmount\":\"1\",\"endAmount\":\"1\"}],\"consideration\":[{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"900000000000000000\",\"endAmount\":\"900000000000000000\",\"recipient\":\"0x28c6c06298d514db089934071355e5743bf21d60\"},{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"25000000000000000\",\"endAmount\":\"25000000000000000\",\"recipient\":\"0x0000a26b00c1F0DF003000390027140000fAa719\"},{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"75000000000000000\",\"endAmount\":\"75000000000000000\",\"recipient\":\"0x839221C3F9dce0ef5318356c447F8192eD04d38C\"}],\"startTime\":\"1705733618\",\"endTime\":\"1708411897\",\"orderType\":\"0\",\"zone\":\"0x004C00500000aD104D7DBd00e3ae0A5C00560C00\",\"zoneHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"salt\":\"24446860302761739304752683030156737591518664810215442929800482629144425056459\",\"conduitKey\":\"0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000\",\"totalOriginalConsiderationItems\":\"3\",\"counter\":\"0\"}],[{\"offerer\":\"0x28c6c06298d514db089934071355e5743bf21d60\",\"offer\":[{\"itemType\":\"2\",\"token\":\"0xafd4896984CA60d2feF66136e57f958dCe9482d5\",\"identifierOrCriteria\":\"2102\",\"startAmount\":\"1\",\"endAmount\":\"1\"}],\"consideration\":[{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"900000000000000000\",\"endAmount\":\"900000000000000000\",\"recipient\":\"0x28c6c06298d514db089934071355e5743bf21d60\"},{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"25000000000000000\",\"endAmount\":\"25000000000000000\",\"recipient\":\"0x0000a26b00c1F0DF003000390027140000fAa719\"},{\"itemType\":\"0\",\"token\":\"0x0000000000000000000000000000000000000000\",\"identifierOrCriteria\":\"0\",\"startAmount\":\"75000000000000000\",\"endAmount\":\"75000000000000000\",\"recipient\":\"0x839221C3F9dce0ef5318356c447F8192eD04d38C\"}],\"startTime\":\"1705733618\",\"endTime\":\"1708411897\",\"orderType\":\"0\",\"zone\":\"0x004C00500000aD104D7DBd00e3ae0A5C00560C00\",\"zoneHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"salt\":\"24446860302761739304752683030156737591518664810215442929800836178870704788113\",\"conduitKey\":\"0x0000007b02230091a7ed01230072f7006a004d60a8d4e71d599b8104250f0000\",\"totalOriginalConsiderationItems\":\"3\",\"counter\":\"0\"},{\"offerer\":\"0x0000000000000000000000000000000000000000\",\"zone\":\"0x0000000000000000000000000000000000000000\",\"offer\":[],\"consideration\":[],\"orderType\":\"0\",\"startTime\":\"0\",\"endTime\":\"0\",\"zoneHash\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"salt\":\"0\",\"conduitKey\":\"0x0000000000000000000000000000000000000000000000000000000000000000\",\"counter\":\"0\",\"totalOriginalConsiderationItems\":\"0\"}]]}}"
+  ]
+ }
+]

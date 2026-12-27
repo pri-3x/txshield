@@ -25,6 +25,7 @@ const hyperliquidPrefix = "HyperliquidTransaction:"
 var (
 	hyperliquidSites = []string{"hyperliquid.xyz"}
 	polymarketSites  = []string{"polymarket.com"}
+	blurSites        = []string{"blur.io"}
 )
 
 // swapTerms reads what a Permit2 transfer with extra terms pays out. UniswapX
@@ -212,12 +213,12 @@ func atHome(host string, sites []string) bool {
 
 var appActionMeta = models.RuleMetadata{
 	ID: "TXS-SIGN-011", Name: "Message acts on your account at an exchange",
-	Description:        "The message moves money, or hands over control, at an exchange that keeps its own books. No transaction shows up in the wallet, and the exchange carries it out for whoever has the signature.",
+	Description:        "The message moves money, places an order, or hands over control at an exchange. No transaction shows up in the wallet, and the exchange carries it out for whoever has the signature.",
 	Category:           models.CategorySignature,
 	DefaultSeverity:    models.SeverityMedium,
 	DefaultConfidence:  models.ConfidenceHigh,
 	Mitigation:         "Sign only on the exchange's own site, and only if you started this there.",
-	FalsePositiveNotes: "Trading tools that work with the exchange ask for the same messages. Severity is low when the exchange's own site asks, except for handing the account over. TxShield knows the messages of Hyperliquid.",
+	FalsePositiveNotes: "Trading tools that work with the exchange ask for the same messages. Severity is low when the exchange's own site asks, except for handing the account over. TxShield knows the messages of Hyperliquid and the listings of Blur, whose prices nobody can read from the message.",
 	References:         []string{"https://hyperliquid.gitbook.io/hyperliquid-docs/for-developers/api/exchange-endpoint"},
 }
 

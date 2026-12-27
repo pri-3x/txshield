@@ -41,6 +41,123 @@ describe("toApiRequest", () => {
   });
 });
 
+// Wallets repair what a site writes before they sign it. What is checked has to
+// be what the wallet makes of it, so these follow MetaMask's own code
+// (core: transaction-controller/src/utils/utils.ts and byte-utils' add0x).
+describe("requests that are written oddly", () => {
+  const TO = "0x5FbDB2315678afecb367f032d93F642f64180aa3";
+  const APPROVE = `095ea7b3${"e50a2dbc466d01a34c3e8b7e8e45fce4f7da39e6".padStart(64, "0")}${"f".repeat(64)}`;
+  const read = (tx, chain = "0x1") => lib.toApiRequest({ from: FROM, to: TO, ...tx }, chain);
+
+  it.each([
+    ["a digit left out", { data: `0x${APPROVE.slice(1)}` }, { data: `0x${APPROVE}` }],
+    ["one digit", { data: "0x1" }, { data: "0x01" }],
+    ["data without 0x", { data: APPROVE }, { data: `0x${APPROVE}` }],
+    ["data without 0x, a digit left out", { data: APPROVE.slice(1) }, { data: `0x${APPROVE}` }],
+    ["data with 0X", { data: `0X${APPROVE}` }, { data: `0x${APPROVE}` }],
+    ["data under its other name", { data: "0x", input: `0x${APPROVE}` }, { data: `0x${APPROVE}` }],
+    ["the same data twice", { data: `0x${APPROVE}`, input: `0x${APPROVE.toUpperCase()}` }, { data: `0x${APPROVE}` }],
+    ["amount without 0x", { value: "ffffffffffffff" }, { value: "0xffffffffffffff" }],
+    ["amount with 0X", { value: "0XFF" }, { value: "0xFF" }],
+    ["amount as a number", { value: 255 }, { value: "255" }],
+    ["an empty amount", { value: "0x" }, { value: "0x0" }],
+    ["gas without 0x", { gas: "5208" }, { gas: "0x5208" }],
+    ["recipient without 0x", { to: TO.slice(2) }, { to: TO }],
+    ["recipient with 0X", { to: `0X${TO.slice(2)}` }, { to: TO }],
+    ["sender without 0x", { from: FROM.slice(2) }, { from: FROM }],
+    ["the old gas price", { gasPrice: "0x10" }, { maxFeePerGas: "0x10", maxPriorityFeePerGas: "0x10" }],
+    ["fees without 0x", { maxFeePerGas: "ff", maxPriorityFeePerGas: "a" }, { maxFeePerGas: "0xff", maxPriorityFeePerGas: "0xa" }],
+  ])("reads %s like the wallet", (_, tx, want) => {
+    const r = read(tx);
+    expect(r).toMatchObject({ ok: true, request: want });
+    expect(r).not.toHaveProperty("note");
+  });
+
+  it("creates a contract when the recipient is empty", () => {
+    for (const to of ["0x", "", null, undefined]) expect(read({ to, data: "0x6080" }).request).not.toHaveProperty("to");
+    expect(read({ to: "0x" })).toEqual({ ok: false, error: "transaction has neither recipient nor data" });
+  });
+
+  it("checks the larger amount and says so when wallets read it differently", () => {
+    const r = read({ value: "1000000000000000000" });
+    expect(r.request.value).toBe("0x1000000000000000000");
+    expect(r.note).toBe("This site wrote the amount in a way that wallets read differently: it is 1 ETH in some and 4,722.3664 ETH in others. TxShield checked the larger amount.");
+    expect(read({ value: "10" }, "0x38").note).toContain("BNB");
+    expect(read({ value: "10" }, "0x1234").note).toContain("of the network's currency");
+    for (const value of ["0", "7", "007", 10, "0x10", "ab", undefined]) expect(read({ value })).not.toHaveProperty("note");
+    const batch = lib.toCheck({ method: "wallet_sendCalls", params: [{ calls: [{ to: TO }, { to: TO, value: "10" }] }], chainId: "0x1", account: FROM });
+    expect(batch.note).toContain("wallets read differently");
+    expect(batch.request.calls[1].value).toBe("0x10");
+  });
+
+  it("does not pick one of two different instructions", () => {
+    expect(read({ data: "0x", input: "0x1234" }).ok).toBe(true);
+    expect(read({ data: "0xd0e30db0", input: `0x${APPROVE}` })).toMatchObject({ ok: false, error: expect.stringContaining("two different instructions") });
+    const batch = lib.toCheck({ method: "wallet_sendCalls", params: [{ calls: [{ to: TO, data: "0xd0e30db0", input: "0x1234" }] }], chainId: "0x1", account: FROM });
+    expect(batch).toMatchObject({ ok: false, error: expect.stringContaining("call 1: it carries two different instructions") });
+  });
+
+  it.each([
+    [{ data: "hello" }, "invalid calldata"],
+    [{ data: "0x 12" }, "invalid calldata"],
+    [{ data: ["0x12"] }, "invalid calldata"],
+    [{ input: 5 }, "invalid calldata"],
+    [{ value: "invalid" }, "invalid value"],
+    [{ value: "1.5" }, "invalid value"],
+    [{ value: "-0x1" }, "invalid value"],
+    [{ value: " 1" }, "invalid value"],
+    [{ value: 1.5 }, "invalid value"],
+    [{ value: -1 }, "invalid value"],
+    [{ value: 1e21 }, "invalid value"],
+    [{ value: {} }, "invalid value"],
+    [{ gas: "invalid" }, "invalid gas"],
+    [{ gasLimit: "lots" }, "invalid gasLimit"],
+    [{ to: "invalid" }, "invalid recipient"],
+    [{ to: "vitalik.eth" }, "invalid recipient"],
+    [{ to: `${TO}00` }, "invalid recipient"],
+    [{ to: 5 }, "invalid recipient"],
+    [{ from: "vitalik.eth" }, "missing or invalid sender"],
+  ])("stops at %j", (tx, error) => {
+    expect(read(tx)).toEqual({ ok: false, error });
+  });
+
+  it("takes only whole numbers for the network", () => {
+    expect([1, "1", "0x1", "0xaa36a7"].map(lib.parseChainId)).toEqual([1, 1, 1, 11155111]);
+    expect([0, -1, 1.5, "0x", "1abc", "0x1zz", "", " 1", null, {}, "0xffffffffffffffffff"].map(lib.parseChainId)).toEqual(Array(11).fill(null));
+  });
+
+  it("reads what MetaMask reads, or stops, for 20,000 mangled requests", () => {
+    // MetaMask's own rules, in its words.
+    const add0x = (h) => (h.startsWith("0x") ? h : h.startsWith("0X") ? `0x${h.substring(2)}` : `0x${h}`);
+    const padHexToEvenLength = (h) => {
+      const prefix = h.toLowerCase().startsWith("0x") ? h.slice(0, 2) : "";
+      const data = prefix ? h.slice(2) : h;
+      return prefix + (data.length % 2 === 0 ? data : `0${data}`);
+    };
+    let seed = 20261227;
+    const rand = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % n;
+    const digits = (n) => Array.from({ length: n }, () => "0123456789abcdefABCDEF"[rand(22)]).join("");
+    const mangle = (d) => {
+      const s = [`0x${d}`, d, `0X${d}`][rand(3)];
+      if (rand(12) > 0) return s;
+      const at = rand(s.length + 1);
+      return s.slice(0, at) + ["", "x", " ", "-", ".", "g", "0x", "\n"][rand(8)] + s.slice(at + rand(2));
+    };
+    let agreed = 0;
+    for (let i = 0; i < 20000; i++) {
+      const tx = { from: FROM, to: mangle(digits(40)), value: mangle(digits(1 + rand(20))), data: mangle(digits(rand(140))) };
+      const r = lib.toApiRequest(tx, "0x1");
+      if (!r.ok) continue;
+      agreed++;
+      const says = JSON.stringify(tx);
+      expect(BigInt(r.request.value), says).toBe(BigInt(add0x(tx.value) === "0x" ? 0 : add0x(tx.value)));
+      expect(r.request.to, says).toBe(add0x(tx.to));
+      expect(r.request.data ?? "0x", says).toBe(add0x(padHexToEvenLength(tx.data)));
+    }
+    expect(agreed).toBeGreaterThan(14000); // most are readable, so most were compared
+  });
+});
+
 describe("normalizeApiUrl", () => {
   it("accepts http(s) and rejects other schemes or embedded credentials", () => {
     expect(lib.normalizeApiUrl("https://api.example.org/")).toBe("https://api.example.org");
@@ -185,6 +302,19 @@ describe("viewModel", () => {
   });
 });
 
+describe("tiny amounts of ETH", () => {
+  const high = (delta) => ({
+    ...approve,
+    risk: { ...approve.risk, category: "high" },
+    balanceChanges: [{ owner: approve.transaction.from, asset: { kind: "native", symbol: "ETH", decimals: 18 }, delta, after: "1" }],
+  });
+  it.each([["-1000000000", /^Don't sign this\. It lets/], ["-99999999999999", /^Don't sign this\. It lets/], ["-100000000000000", /^Don't sign this\. It sends 0\.0001 ETH/], ["-1000000000000000000", /It sends 1 ETH .* It also lets/]])("%s wei", (delta, headline) => {
+    const vm = lib.viewModel(high(delta), {});
+    expect(vm.headline).toMatch(headline);
+    expect(vm.sends).toHaveLength(1); // the list still names it
+  });
+});
+
 describe("notice", () => {
   const MODERATE = { score: 28, category: "moderate", confidence: "high", contributions: [] };
   const usdc = "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48";
@@ -316,6 +446,26 @@ describe("analyze with an install token", () => {
     expect(issued).toBe(1);
   });
 
+  // The server gives a network five tokens at first, then one every 12 minutes.
+  it.each([["a new install", ""], ["a token the server no longer accepts", "txsi_old"]])("asks for one token when many requests come at once: %s", async (_, saved) => {
+    let issued = 0;
+    const slow = (r) => new Promise((ok) => setTimeout(ok, Math.random() * 8, r));
+    const fetchImpl = async (url, init) => {
+      if (url.endsWith("/install")) return slow(json(201, { token: `txsi_new${++issued}` }));
+      if (init.headers.Authorization !== `Bearer txsi_new${issued}`) return slow(json(401, { error: { code: "invalid_install_token", message: "x" } }));
+      return slow(url.endsWith("/info") ? json(200, { version: "1" }) : json(200, drainer));
+    };
+    const tokens = memTokens(saved);
+    const ask = () => lib.analyze(settings, {}, fetchImpl, tokens);
+    const all = await Promise.all([...Array.from({ length: 20 }, ask), lib.serverInfo(settings, fetchImpl, tokens)]);
+    expect(all.every((r) => r.ok)).toBe(true);
+    expect(issued).toBe(1);
+    expect(tokens.peek()).toBe("txsi_new1");
+    // A failed attempt does not stick.
+    expect((await lib.analyze(settings, {}, async () => { throw new Error("offline"); }, memTokens())).ok).toBe(false);
+    expect((await lib.analyze(settings, {}, fetchImpl, memTokens())).ok).toBe(true);
+  });
+
   it("works without auth when the server has install tokens disabled", async () => {
     const fetchImpl = async (url, init) => {
       if (url.endsWith("/install")) return json(422, { error: { code: "install_tokens_disabled" } });
@@ -407,6 +557,13 @@ describe("toCheck", () => {
       expect(check("eth_signTypedData_v4", [FROM, JSON.stringify(own)]).request.origin).toBe(ORIGIN);
     }
     expect(check("eth_signTypedData_v4", [FROM, "{broken"]).request).not.toHaveProperty("origin");
+  });
+
+  it("finds a login however the site writes it", () => {
+    const text = "evil.example wants you to sign in with your Ethereum account:\n0x1";
+    const hex = Buffer.from(text).toString("hex");
+    for (const message of [text, `0x${hex}`, hex, `0X${hex}`, `0x${hex.toUpperCase()}`]) expect(check("personal_sign", [message, FROM]).request).toMatchObject({ message, origin: ORIGIN });
+    for (const message of ["123456", "0x00ff", "decade", ""]) expect(check("personal_sign", [message, FROM]).request).not.toHaveProperty("origin");
   });
 
   it("passes on who would control the account (EIP-7702)", () => {

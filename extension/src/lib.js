@@ -67,60 +67,105 @@
   function parseChainId(hexOrNumber) {
     if (typeof hexOrNumber === "number" && Number.isSafeInteger(hexOrNumber) && hexOrNumber > 0) return hexOrNumber;
     if (typeof hexOrNumber === "string") {
-      const n = hexOrNumber.startsWith("0x") ? parseInt(hexOrNumber, 16) : parseInt(hexOrNumber, 10);
+      const n = QTY.test(hexOrNumber) ? Number(hexOrNumber) : 0;
       if (Number.isSafeInteger(n) && n > 0) return n;
     }
     return null;
   }
 
+  // Wallets repair what a site writes before they sign it: numbers, addresses
+  // and data without the "0x" in front, and data with a digit missing. These
+  // read them the same way as MetaMask does. Reading them differently, or not
+  // at all, would mean checking something else than what gets signed.
+
+  const with0x = (v) => (/^0x/i.test(v) ? `0x${v.slice(2)}` : `0x${v}`);
+
+  /** An address, or null. */
+  function readAddress(v) {
+    return typeof v === "string" && ADDRESS.test(with0x(v)) ? with0x(v) : null;
+  }
+
+  /** Data as 0x-hex with whole bytes ("0x" when there is none), or null. */
+  function readData(v) {
+    if (v == null) return "0x";
+    if (typeof v !== "string") return null;
+    const digits = with0x(v).slice(2);
+    const data = `0x${digits.length % 2 ? "0" : ""}${digits}`;
+    return HEX_DATA.test(data) ? data : null;
+  }
+
+  /** A number, or null. Text without "0x" is hexadecimal, as in MetaMask. */
+  function readNumber(v) {
+    if (typeof v === "number") return Number.isSafeInteger(v) && v >= 0 ? String(v) : null;
+    if (typeof v !== "string") return null;
+    if (/^0x$/i.test(v)) return "0x0";
+    return QTY.test(with0x(v)) ? with0x(v) : null;
+  }
+
+  /**
+   * Says so when wallets disagree about an amount: MetaMask reads "10" as
+   * hexadecimal (16), others as decimal (10).
+   */
+  function twoReadings(value, chainId) {
+    if (typeof value !== "string" || !/^[0-9]+$/.test(value) || BigInt(value) === BigInt(`0x${value}`)) return "";
+    const amount = (n) => `${formatUnits(n, 18, 4)} ${CHAIN_SYMBOL[chainId] || "of the network's currency"}`;
+    return `This site wrote the amount in a way that wallets read differently: it is ${amount(BigInt(value))} in some and ${amount(BigInt(`0x${value}`))} in others. TxShield checked the larger amount.`;
+  }
+
   /**
    * Converts eth_sendTransaction params (EIP-1193 / JSON-RPC shape) into a
    * TxShield analyze request. Returns { ok, request } or { ok: false, error }.
+   * With a note, the user has to be asked whatever the check says.
    */
   function toApiRequest(tx, chainIdRaw) {
     if (!tx || typeof tx !== "object") return { ok: false, error: "missing transaction" };
     const chainId = parseChainId(chainIdRaw ?? tx.chainId);
     if (!chainId) return { ok: false, error: "unknown chain" };
-    if (typeof tx.from !== "string" || !ADDRESS.test(tx.from)) return { ok: false, error: "missing or invalid sender" };
+    const sender = readAddress(tx.from);
+    if (!sender) return { ok: false, error: "missing or invalid sender" };
     // persist:false: extension checks are never kept in server history (a
     // server with install tokens enforces this regardless).
-    const req = { chainId, from: tx.from, simulate: true, persist: false };
-    if (tx.to != null && tx.to !== "") {
-      if (typeof tx.to !== "string" || !ADDRESS.test(tx.to)) return { ok: false, error: "invalid recipient" };
-      req.to = tx.to;
+    const req = { chainId, from: sender, simulate: true, persist: false };
+    if (tx.to != null && tx.to !== "" && tx.to !== "0x") {
+      req.to = readAddress(tx.to);
+      if (!req.to) return { ok: false, error: "invalid recipient" };
     }
-    const data = tx.data ?? tx.input;
-    if (data != null && data !== "") {
-      if (typeof data !== "string" || !HEX_DATA.test(data)) return { ok: false, error: "invalid calldata" };
-      req.data = data;
+    // The same thing under two names. Some wallets only look at one of them.
+    const [data, input] = [readData(tx.data), readData(tx.input)];
+    if (data === null || input === null) return { ok: false, error: "invalid calldata" };
+    if (data !== "0x" && input !== "0x" && data.toLowerCase() !== input.toLowerCase()) {
+      return { ok: false, error: 'it carries two different instructions ("data" and "input"), and wallets differ in which one they follow. Honest sites send one' };
     }
+    if (data !== "0x" || input !== "0x") req.data = data !== "0x" ? data : input;
     for (const [from, to] of [["value", "value"], ["gas", "gas"], ["gasLimit", "gas"]]) {
-      const v = tx[from];
-      if (v == null || v === "" || req[to] !== undefined) continue;
-      const s = typeof v === "number" ? String(v) : v;
-      if (typeof s !== "string" || !QTY.test(s)) return { ok: false, error: `invalid ${from}` };
-      req[to] = s;
+      if (tx[from] == null || tx[from] === "" || req[to] !== undefined) continue;
+      req[to] = readNumber(tx[from]);
+      if (req[to] === null) return { ok: false, error: `invalid ${from}` };
     }
     if (!req.to && !req.data) return { ok: false, error: "transaction has neither recipient nor data" };
-    // An absurd fee is one way to take money. The server wants both fields.
-    const fee = (v) => (typeof v === "string" && QTY.test(v) ? v : undefined);
-    const [max, tip] = [fee(tx.maxFeePerGas), fee(tx.maxPriorityFeePerGas)];
+    // An absurd fee is one way to take money. Of the old gas price, wallets
+    // give the part that the network does not need to the block producer, so
+    // it counts as a tip. Fees that cannot be read or cannot be right are left
+    // to the wallet, which refuses them or uses its own.
+    let [max, tip, price] = [tx.maxFeePerGas, tx.maxPriorityFeePerGas, tx.gasPrice].map(readNumber);
+    if (!max && !tip) max = tip = price;
     if (max && tip && BigInt(tip) <= BigInt(max)) Object.assign(req, { maxFeePerGas: max, maxPriorityFeePerGas: tip });
     if (Array.isArray(tx.authorizationList) && tx.authorizationList.length > 0) {
       const list = toAuthorizations(tx.authorizationList);
       if (!list || !req.to) return { ok: false, error: "it would let another contract's code run as your account (EIP-7702), in a form that TxShield does not know. Only wallets themselves should ask for this" };
       req.authorizationList = list;
     }
-    return { ok: true, request: req };
+    const note = twoReadings(tx.value, chainId);
+    return { ok: true, request: req, ...(note && { note }) };
   }
 
   /** EIP-7702 authorizations, or null when one of them is not readable. */
   function toAuthorizations(list) {
     const out = [];
     for (const a of list) {
-      const address = a && (a.address ?? a.contractAddress);
+      const address = a && readAddress(a.address ?? a.contractAddress);
       const chainId = a && (typeof a.chainId === "number" ? String(a.chainId) : a.chainId);
-      if (typeof address !== "string" || !ADDRESS.test(address)) return null;
+      if (!address) return null;
       if (chainId != null && (typeof chainId !== "string" || !QTY.test(chainId))) return null;
       out.push({ address, ...(chainId != null && { chainId }) });
     }
@@ -131,8 +176,9 @@
 
   /** Text of a personal_sign message, which wallets receive as text or as 0x-hex. */
   function messageText(message) {
-    if (!HEX_DATA.test(message) || message === "0x") return message;
-    const bytes = message.slice(2).match(/../g).map((b) => parseInt(b, 16));
+    const data = readData(message); // wallets also take hex without the 0x for hex
+    if (data === null || data === "0x") return message;
+    const bytes = data.slice(2).match(/../g).map((b) => parseInt(b, 16));
     try {
       return new TextDecoder().decode(new Uint8Array(bytes));
     } catch {
@@ -154,6 +200,7 @@
       }
     }
     const type = data && data.primaryType;
+    if (type === "Order") return String((data.domain && data.domain.name) || "") === "Blur Exchange"; // its listings do not show the price
     return typeof type === "string" && (type === "ClobAuth" || type.startsWith("HyperliquidTransaction:"));
   }
 
@@ -219,19 +266,21 @@
     if (!batch || typeof batch !== "object" || !Array.isArray(batch.calls) || batch.calls.length === 0) return { ok: false, error: "the batch has no calls" };
     const chainId = parseChainId(batch.chainId ?? chainIdRaw);
     if (!chainId) return { ok: false, error: "unknown chain" };
-    const from = batch.from ?? account;
-    if (typeof from !== "string" || !ADDRESS.test(from)) return { ok: false, error: "missing or invalid sender" };
+    const from = readAddress(batch.from ?? account);
+    if (!from) return { ok: false, error: "missing or invalid sender" };
     const calls = [];
+    let note = "";
     for (const [i, c] of batch.calls.entries()) {
       const n = `call ${i + 1}`;
       if (!c || typeof c !== "object") return { ok: false, error: `${n} is not readable` };
       if (c.to == null || c.to === "") return { ok: false, error: `${n} creates a contract, which cannot be checked inside a batch` };
-      const one = toApiRequest({ from, to: c.to, value: c.value, data: c.data }, chainId);
+      const one = toApiRequest({ from, to: c.to, value: c.value, data: c.data, input: c.input }, chainId);
       if (!one.ok) return { ok: false, error: `${n}: ${one.error}` };
+      note ||= one.note || "";
       const { to, value, data } = one.request;
       calls.push({ to, ...(value !== undefined && { value }), ...(data !== undefined && { data }) });
     }
-    return { ok: true, request: { chainId, from, simulate: true, persist: false, calls } };
+    return { ok: true, request: { chainId, from, simulate: true, persist: false, calls }, ...(note && { note }) };
   }
 
   /**
@@ -291,18 +340,31 @@
    * on this device). Returns "" when the server has install tokens disabled,
    * and TOO_MANY when it gave this network enough of them for now.
    */
+  // Servers that are being asked for a token right now. A page can send many
+  // requests at once, and one token is enough for all of them.
+  const asking = new Map();
+
+  /** Forgets a token that the server refused, unless there is a newer one. */
+  async function dropToken(tokens, refused) {
+    if ((await tokens.get()) === refused) await tokens.set("");
+  }
+
   async function credential(base, settings, tokens, doFetch, signal) {
     if (settings.apiKey) return settings.apiKey;
     if (!tokens) return "";
     const saved = await tokens.get();
     if (saved && saved.startsWith(INSTALL_PREFIX)) return saved;
-    const res = await doFetch(`${base}/api/v1/install`, { method: "POST", signal, credentials: "omit" });
-    if (res.status === 429) return TOO_MANY;
-    if (!res.ok) return ""; // disabled (422): try without
-    const body = await readBody(res);
-    const tok = body && typeof body.token === "string" && body.token.startsWith(INSTALL_PREFIX) ? body.token : "";
-    if (tok) await tokens.set(tok);
-    return tok;
+    const newToken = async () => {
+      const res = await doFetch(`${base}/api/v1/install`, { method: "POST", signal, credentials: "omit" });
+      if (res.status === 429) return TOO_MANY;
+      if (!res.ok) return ""; // disabled (422): try without
+      const body = await readBody(res);
+      const tok = body && typeof body.token === "string" && body.token.startsWith(INSTALL_PREFIX) ? body.token : "";
+      if (tok) await tokens.set(tok);
+      return tok;
+    };
+    if (!asking.has(base)) asking.set(base, newToken().finally(() => asking.delete(base)));
+    return asking.get(base);
   }
 
   /**
@@ -319,14 +381,15 @@
     const ctrl = new AbortController();
     const timer = setTimeout(() => ctrl.abort(), 5000);
     try {
+      let bearer = "";
       const get = async () => {
-        const bearer = await credential(base, settings, tokens, doFetch, ctrl.signal);
+        bearer = await credential(base, settings, tokens, doFetch, ctrl.signal);
         if (bearer === TOO_MANY) return { ok: false, status: 429 };
         return doFetch(`${base}/api/v1/info`, { headers: bearer ? { Authorization: `Bearer ${bearer}` } : {}, signal: ctrl.signal, credentials: "omit" });
       };
       let res = await get();
       if (res.status === 401 && !settings.apiKey && tokens) {
-        await tokens.set(""); // the server restarted with a new secret
+        await dropToken(tokens, bearer); // the server restarted with a new secret
         res = await get();
       }
       const info = res.ok ? await readBody(res) : null;
@@ -366,7 +429,7 @@
         body = await readBody(res);
         const expired = res.status === 401 && bearer.startsWith(INSTALL_PREFIX) && body && body.error && body.error.code === "invalid_install_token";
         if (!expired || !tokens) break;
-        await tokens.set(""); // server restarted with a new secret: get a fresh token once
+        await dropToken(tokens, bearer); // server restarted with a new secret: get a fresh token once
       }
       if (!res.ok) {
         if (res.status === 404 && kind === "signature") return { ok: false, error: "This TxShield API is too old to check signatures.", status: 404 };
@@ -736,7 +799,9 @@
         }
       }
       const whole = out && String(b.after) === "0" && b.asset.kind !== "native";
-      list.push({ ...describeAsset(b.asset, b.delta, chainId), entireBalance: whole });
+      // Less than 0.0001 ETH is not worth naming before the real danger.
+      const dust = b.asset.kind === "native" && String(b.delta).replace("-", "").length <= 14;
+      list.push({ ...describeAsset(b.asset, b.delta, chainId), entireBalance: whole, ...(dust && { dust }) });
     }
 
     // Every distinct address the sender's assets move to.
@@ -757,14 +822,15 @@
     const fails = Boolean(sim && sim.status === "reverted");
     const control = accountControl(report).find((f) => SEV_RANK[f.severity] >= SEV_RANK.high);
     const handOver = (report.findings || []).find((f) => f.ruleId === "TXS-APPROVAL-011" && SEV_RANK[f.severity] >= SEV_RANK.high);
+    const lost = sends.filter((s) => !s.dust);
     let headline;
     if (handOver) {
       // Takes effect even when the transaction that carries it fails (EIP-7702).
       headline = `Don't sign this. It puts your whole account under the control of ${shortHex(cleanText((handOver.subjects || [])[0], 60)) || "a contract"}${fails ? ", even though the transaction itself would fail" : ""}.`;
     } else if (fails) {
       headline = "This transaction would fail. It reverts in simulation, and you would still pay gas.";
-    } else if ((cat === "high" || cat === "critical") && sends.length && !receives.length) {
-      headline = `Don't sign this. It sends ${joinList(sends.slice(0, 3).map((s) => s.label + (s.unverified ? "*" : "")))}${sends.length > 3 ? " and more" : ""} out of your wallet, and you receive nothing.${permissions.length ? ` It also lets ${permissions[0].spender} spend ${permissions[0].what}.` : ""}`;
+    } else if ((cat === "high" || cat === "critical") && lost.length && !receives.length) {
+      headline = `Don't sign this. It sends ${joinList(lost.slice(0, 3).map((s) => s.label + (s.unverified ? "*" : "")))}${lost.length > 3 ? " and more" : ""} out of your wallet, and you receive nothing.${permissions.length ? ` It also lets ${permissions[0].spender} spend ${permissions[0].what}.` : ""}`;
     } else if ((cat === "high" || cat === "critical") && permissions.length) {
       const p = permissions[0];
       headline = `Don't sign this. It lets ${p.spender} spend ${p.what}${permissions.length > 1 ? `, plus ${permissions.length - 1} more permission(s)` : ""}.`;

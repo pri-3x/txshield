@@ -1,7 +1,7 @@
 {
   "manifest_version": 3,
   "name": "TxShield",
-  "version": "0.4.0",
+  "version": "0.4.1",
   "description": "Checks what a website asks your crypto wallet to do, before the wallet opens, and warns you when it looks like a scam.",
   "minimum_chrome_version": "119",
   "permissions": ["storage", "activeTab"],

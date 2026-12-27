@@ -370,6 +370,14 @@ func (p *parser) readDomain(raw json.RawMessage) models.SignatureDomain {
 	return d
 }
 
+// knownExtra lists values that honest applications send along without
+// declaring them: OpenSea with every listing, and the version of a domain,
+// which wallets do not show.
+var knownExtra = map[string]bool{
+	"OrderComponents.totalOriginalConsiderationItems": true,
+	domainType + ".version":                           true,
+}
+
 // structFields renders the declared fields of a struct value in order.
 func (p *parser) structFields(path, typ string, m map[string]json.RawMessage, depth int) []models.DecodedParam {
 	fields := p.types[typ]
@@ -382,11 +390,13 @@ func (p *parser) structFields(path, typ string, m map[string]json.RawMessage, de
 		out = append(out, models.DecodedParam{Name: f.Name, Type: f.Type, Value: p.value(at, f.Type, m[f.Name], depth+1)})
 		delete(m, f.Name)
 	}
-	if len(m) > 0 { // what is left was not declared
-		extra := make([]string, 0, len(m))
-		for k := range m {
+	extra := make([]string, 0, len(m)) // what is left was not declared
+	for k := range m {
+		if !knownExtra[typ+"."+k] {
 			extra = append(extra, clip(k))
 		}
+	}
+	if len(extra) > 0 {
 		sort.Strings(extra)
 		if len(extra) > 5 {
 			extra = append(extra[:5], "…")

@@ -3,6 +3,7 @@ package rules
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"strings"
 
@@ -144,18 +145,20 @@ type unverifiedRule struct{}
 func (unverifiedRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
 		ID: "TXS-INTERACT-004", Name: "Unverified contract",
-		Description:        "A called contract, or one that gets a token permission, has no verified source code according to the configured verification source, so its behavior cannot be reviewed.",
-		Category:           models.CategoryInteraction,
-		DefaultSeverity:    models.SeverityMedium,
-		DefaultConfidence:  models.ConfidenceMedium,
-		Mitigation:         "Prefer contracts with verified source code; review the simulation results carefully.",
-		FalsePositiveNotes: "New deployments, some MEV and account-abstraction contracts are legitimately unverified. Silent when no verification source is configured.",
+		Description:       "A called contract, or one that gets a token permission, has no verified source code according to the configured verification source, so its behavior cannot be reviewed.",
+		Category:          models.CategoryInteraction,
+		DefaultSeverity:   models.SeverityMedium,
+		DefaultConfidence: models.ConfidenceMedium,
+		Mitigation:        "Prefer contracts with verified source code; review the simulation results carefully.",
+		FalsePositiveNotes: "New deployments, some MEV and account-abstraction contracts are legitimately unverified. " +
+			"Severity is low when the simulation shows that the call takes nothing: no payment beyond a tiny fee, nothing else leaves the wallet, and nobody gets a permission. Silent when no verification source is configured.",
 	}
 }
 
 func (r unverifiedRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext) ([]models.Finding, error) {
 	var out []models.Finding
 	seen := map[common.Address]bool{}
+	harmless := takesNothing(ac)
 	check := func(a common.Address) {
 		info := ac.Contracts[a]
 		if seen[a] || info == nil || !info.IsContract || info.Verified == nil || *info.Verified {
@@ -166,6 +169,10 @@ func (r unverifiedRule) Evaluate(_ context.Context, ac *interfaces.AnalysisConte
 		f.Description = fmt.Sprintf("Contract %s has no verified source code.", a.Hex())
 		if info.Implementation != "" {
 			f.Description = fmt.Sprintf("Contract %s forwards to %s, which has no verified source code.", a.Hex(), info.Implementation)
+		}
+		if harmless {
+			f.Severity = models.SeverityLow
+			f.Description += " In the simulation, it takes nothing from the wallet beyond a possible tiny fee, and nobody gets a permission."
 		}
 		f.Subjects = []string{a.Hex()}
 		out = append(out, f)
@@ -181,6 +188,18 @@ func (r unverifiedRule) Evaluate(_ context.Context, ac *interfaces.AnalysisConte
 		}
 	}
 	return out, nil
+}
+
+// takesNothing reports whether the call leaves a contract nothing to take, even
+// if it behaves differently on the chain than in the simulation: it is not
+// paid more than a tiny fee, moves nothing of the sender's, and gets no permission.
+func takesNothing(ac *interfaces.AnalysisContext) bool {
+	tx := ac.Tx
+	ownAccount := tx.To == nil || *tx.To == tx.From && len(tx.Calls) == 0 // new code, or a call that can change who controls the account
+	if !simUsable(ac) || ownAccount || len(tx.Authorizations) > 0 {
+		return false
+	}
+	return nextToNothing(ac, outflows(ac)) && !slices.ContainsFunc(ac.Approvals, func(g models.ApprovalGrant) bool { return !g.Revocation })
 }
 
 // --- TXS-INTERACT-005 -------------------------------------------------------

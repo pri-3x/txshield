@@ -13,6 +13,17 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Added
 
+- **More wallets** (extension 0.4.1). A website could reach some wallets without
+  TxShield noticing. Now covered: wallets that lock `window.ethereum`, wallets
+  under a name of their own (OKX, Phantom, Bitget and others), and MetaMask's
+  direct line to websites. See [Which wallets](extension/README.md#which-wallets).
+- **Requests that are written oddly** are read the way MetaMask reads them, so the
+  warning names the danger instead of "could not be checked". Amounts that wallets
+  read differently are always shown, with both readings.
+- NFT orders of the 0x protocol, listings on Blur's current exchange (which hide
+  their prices), private sales for almost nothing, and orders in the name of
+  another account.
+- All 25 messages of MetaMask's public test page as a permanent test.
 - **A public website** ([website/](website)): one page that shows real warnings next to
   the raw requests, how to install the extension, and what it does not catch. It has
   no trackers and loads nothing from other sites. GitHub Pages serves it.
@@ -148,6 +159,14 @@ The release workflow publishes the section whose heading matches the tag
 
 ### Fixed
 
+- **Fewer wrong warnings.** 134 recent transactions from six networks were run
+  through the old and the new version: 39 are stopped instead of 73. A contract
+  without published source code stops a request only when it gets something
+  (money, tokens, a permission); fees below 0.0001 ETH and transfers of 0 tokens
+  are no loss; an approval among the steps of a swap concerns the router's own
+  tokens; OpenSea's bulk listings are recognized.
+- A new installation that got many requests at once asked for a token for each of
+  them and was turned away. It asks for one.
 - A permission to act for the account was shown as "Nothing new" under "Can be
   taken later" in the dashboard, and the extension's short notice could say that
   nothing leaves the wallet. Both now name it.

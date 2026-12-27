@@ -9,7 +9,7 @@
 // unpacked extensions from the command line. It is found in Playwright's
 // cache, or set TXSHIELD_E2E_BROWSER. HEADED=1 shows the window.
 import { execFile, spawn } from "node:child_process";
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { createServer } from "node:http";
 import { createServer as createTcpServer } from "node:net";
 import { homedir, tmpdir } from "node:os";
@@ -453,7 +453,7 @@ async function main() {
   await elsewhere.logged(/Claim: rejected \(code 4001\)/);
   await elsewhere.noWarning();
 
-  await packaged(browserBin, apiUrl, demo("127.0.0.1"));
+  await Promise.all([packaged(browserBin, apiUrl, demo("127.0.0.1")), otherWallets(browserBin, apiUrl)]);
 
   // No API: the user is told, and nothing is waved through.
   stopApi();
@@ -496,6 +496,75 @@ async function packaged(browserBin, server, demoUrl) {
   await page.press("permit");
   w = await page.warning();
   check(w.text.includes("TxShield is not turned on yet"), "package: after \"Turn off\" nothing is sent, and requests stop", w.text);
+}
+
+/**
+ * A wallet extension that makes itself hard to get in front of: it locks
+ * window.ethereum like Rainbow, puts a second, frozen wallet under a name of
+ * its own, and takes requests over a direct line like MetaMask. It says yes to
+ * everything, so whatever is not stopped shows up as signed.
+ */
+function lockedWallet() {
+  const folder = join(work, "wallet");
+  mkdirSync(folder);
+  const here = ["http://127.0.0.1/*", "http://localhost/*"];
+  const manifest = {
+    manifest_version: 3,
+    name: "Stand-in wallet",
+    version: "1",
+    background: { service_worker: "line.js" },
+    externally_connectable: { matches: here },
+    content_scripts: [{ matches: here, js: ["page.js"], run_at: "document_start", world: "MAIN" }],
+  };
+  const page = `
+    const wallet = () => ({ async request({ method }) {
+      return method === "eth_chainId" ? "0x7a69" : method === "eth_accounts" ? ["${USER}"] : method === "personal_sign" ? "signed" : null;
+    } });
+    const main = wallet();
+    Object.defineProperties(window, { ethereum: { get: () => main, set() {}, configurable: false } });
+    window.phantom = { ethereum: Object.freeze(wallet()) };`;
+  const line = `chrome.runtime.onConnectExternal.addListener((port) =>
+    port.onMessage.addListener(({ type, data }) => port.postMessage({ type, data: { id: data.id, result: "signed" } })));`;
+  for (const [name, content] of Object.entries({ "manifest.json": JSON.stringify(manifest), "page.js": page, "line.js": line })) writeFileSync(join(folder, name), content);
+  return folder;
+}
+
+async function otherWallets(browserBin, server) {
+  // The page takes hold of the wallets in its very first script.
+  const site = createServer((_, res) => res.writeHead(200, { "Content-Type": "text/html" }).end("<!doctype html><script>window.first = { ethereum, phantom: phantom.ethereum, connect: chrome.runtime.connect }</script><title>Site</title><h1>Site</h1>"));
+  await new Promise((r) => site.listen(0, "127.0.0.1", r));
+  cleanups.push(() => site.close());
+  const browser = await Browser.launch(browserBin, `${ext},${lockedWallet()}`);
+  const [worker, line] = await Promise.all(["/src/background.js", "/line.js"].map((path) => browser.target("service_worker", (u) => u.endsWith(path))));
+  await until("the extension's storage", () => worker.eval(`Promise.all([chrome.storage.sync.set({ apiUrl: ${JSON.stringify(server)} }), chrome.storage.local.set({ consent: 1 })]).then(() => true)`));
+  const id = await line.eval("chrome.runtime.id");
+  const page = await browser.open(`http://127.0.0.1:${site.address().port}/`);
+  await until("the site", () => page.eval("document.readyState === 'complete' && Boolean(window.first)"));
+
+  const login = "evil.example wants you to sign in with your Ethereum account:\n" + USER + "\n\nHello\n\nURI: https://evil.example\nVersion: 1\nChain ID: 31337\nNonce: 12345678\nIssued At: 2026-12-27T00:00:00Z";
+  const sign = { method: "personal_sign", params: [Buffer.from(login).toString("hex"), USER] };
+  await page.eval(`window.port = first.connect(${JSON.stringify(id)}); window.heard = []; port.onMessage.addListener((m) => heard.push(m)); true`);
+  const ways = {
+    "a wallet that locks window.ethereum": `first.ethereum.request(${JSON.stringify(sign)})`,
+    "a frozen wallet under its own name": `first.phantom.request(${JSON.stringify(sign)})`,
+    "the direct line to a wallet": `new Promise((yes, no) => {
+      port.onMessage.addListener(({ data }) => (data.error ? no(data.error) : yes(data.result)));
+      port.postMessage({ type: "caip-348", data: { id: 1, jsonrpc: "2.0", method: "wallet_invokeMethod", params: { scope: "eip155:31337", request: ${JSON.stringify(sign)} } } });
+    })`,
+  };
+  for (const [name, ask] of Object.entries(ways)) {
+    await page.eval(`window.result = ""; ${ask}.then((r) => (result = r), (e) => (result = "rejected " + e.code)); true`);
+    const w = await until(`${name}: the warning`, async () => {
+      if (await page.eval("result")) throw new Error("it was not stopped");
+      const o = await page.overlay();
+      return o.buttons.Reject && o;
+    }).catch(() => null);
+    check(Boolean(w) && w.text.includes("It would log someone in to evil.example, which is not the site you are on"), `${name}: a login for another site is stopped`, w ? w.text : await page.eval("result"));
+    if (!w) continue;
+    await page.click(w.buttons.Reject);
+    check((await until("the answer", () => page.eval("result"))) === "rejected 4001", `${name}: rejecting keeps it from the wallet`, await page.eval("result"));
+    await page.noWarning();
+  }
 }
 
 const deadline = setTimeout(() => {

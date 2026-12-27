@@ -396,15 +396,33 @@ var tokenMovingSelectors = map[string]string{
 // fromBasedSelectors take the token owner as their first argument.
 var fromBasedSelectors = map[string]bool{"23b872dd": true, "42842e0e": true, "b88d4fde": true, "f242432a": true, "2eb2c2d6": true, "36c78516": true}
 
+// ownSelectors move or approve the tokens of whoever runs them. Inside another
+// contract's calldata, that is the contract and not the signer, unless the
+// contract is an account that runs what its owner says.
+var (
+	ownSelectors     = map[string]bool{"095ea7b3": true, "a22cb465": true, "a9059cbb": true}
+	accountSelectors = map[string]bool{
+		"b61d27f6": true,                   // execute(address,uint256,bytes)
+		"e9ae5c53": true,                   // execute(bytes32,bytes), ERC-7579
+		"34fcd5be": true,                   // executeBatch((address,uint256,bytes)[])
+		"47e1da2a": true,                   // executeBatch(address[],uint256[],bytes[])
+		"18dfb3c7": true,                   // executeBatch(address[],bytes[])
+		"6a761202": true,                   // execTransaction, Safe
+		"1cff79cd": true,                   // execute(address,bytes)
+		"765e827f": true, "1fad948c": true, // handleOps, EntryPoint
+	}
+)
+
 func (embeddedTransferRule) Metadata() models.RuleMetadata {
 	return models.RuleMetadata{
 		ID: "TXS-PATTERN-008", Name: "Token transfer or approval hidden in forwarded calldata",
-		Description:        "Opaque calldata contains an encoded token transferFrom/approve/permit that the target contract would forward to another contract (an arbitrary external call). Drainers use this to move tokens the victim previously approved.",
-		Category:           models.CategoryDangerousPattern,
-		DefaultSeverity:    models.SeverityHigh,
-		DefaultConfidence:  models.ConfidenceMedium,
-		Mitigation:         "Do not sign unless you know exactly which contract will execute the embedded call and why. Review your existing token approvals.",
-		FalsePositiveNotes: "Generic executors, account-abstraction wallets, and aggregator routers legitimately carry encoded token calls. Confidence is high when the embedded call moves tokens from the sender.",
+		Description:       "Opaque calldata contains an encoded token transferFrom/approve/permit that the target contract would forward to another contract (an arbitrary external call). Drainers use this to move tokens the victim previously approved.",
+		Category:          models.CategoryDangerousPattern,
+		DefaultSeverity:   models.SeverityHigh,
+		DefaultConfidence: models.ConfidenceMedium,
+		Mitigation:        "Do not sign unless you know exactly which contract will execute the embedded call and why. Review your existing token approvals.",
+		FalsePositiveNotes: "Generic executors, account-abstraction wallets, and aggregator routers legitimately carry encoded token calls. Confidence is high when the embedded call moves tokens from the sender. " +
+			"Severity is low when the simulation went through and the call can only concern the contract's own tokens, as in the steps of a swap.",
 	}
 }
 
@@ -424,6 +442,10 @@ func (r embeddedTransferRule) Evaluate(_ context.Context, ac *interfaces.Analysi
 		if fromBasedSelectors[sel] && len(embedded) >= 36 && common.BytesToAddress(embedded[16:36]) == ac.Tx.From {
 			f.Confidence = models.ConfidenceHigh
 			f.Description += " It moves tokens from the sender's address."
+		}
+		if ownSelectors[sel] && simUsable(ac) && (ac.Tx.To == nil || *ac.Tx.To != ac.Tx.From) && !accountSelectors[hex.EncodeToString(ac.Tx.Data[:min(4, len(ac.Tx.Data))])] {
+			f.Severity = models.SeverityLow
+			f.Description += " It concerns the contract's own tokens, not yours."
 		}
 		f.Evidence = []models.Evidence{core.Evidence("calldata_embedded_call", "selector found at an ABI word boundary", models.SourceFact,
 			map[string]string{"selector": "0x" + sel, "signature": sig, "via": path})}
@@ -820,7 +842,11 @@ func (r wastefulRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext
 		}
 	}
 	// The part of the fee above the market goes to the block's producer.
+	// Nothing of the old gas price is given back, so it counts as a whole.
 	tip := ac.Tx.MaxPriorityFeePerGas
+	if tip == nil {
+		tip = ac.Tx.GasPrice
+	}
 	if tip == nil || ac.Simulation.GasUsed == 0 {
 		return out, nil
 	}

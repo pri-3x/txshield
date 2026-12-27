@@ -518,6 +518,34 @@ func TestSignIn(t *testing.T) {
 	}
 }
 
+// A site chooses how it writes a message. Wallets take hex for hex however it
+// is written, so a sign-in for another site must be found in every form.
+func TestMessagesWrittenOddly(t *testing.T) {
+	text := "\t" + siwe // starts with 0x09, so its first digit can be left out
+	digits := common.Bytes2Hex([]byte(text))
+	for name, msg := range map[string]string{
+		"text":              text,
+		"hex":               "0x" + digits,
+		"without 0x":        digits,
+		"capital X":         "0X" + digits,
+		"capital letters":   "0x" + strings.ToUpper(digits),
+		"a digit left out":  "0x" + digits[1:],
+		"both at once":      digits[1:],
+		"0X, and one short": "0X" + digits[1:],
+	} {
+		m := interpret(t, personal(msg, "https://evil.example"))
+		if m.Facts.Summary.Text != text || len(judge(t, m)["TXS-SIGN-006"]) != 1 {
+			t.Errorf("%s: read as %q", name, m.Facts.Summary.Text)
+		}
+	}
+	// Codes and names that only look like hex stay what they are.
+	for _, msg := range []string{"123456", "decade", "5", "0xhello", "c0ffee", "00000000"} {
+		if m := interpret(t, personal(msg, "")); m.Facts.Summary.Text != msg || m.Facts.Summary.Kind != models.SignatureText {
+			t.Errorf("%q: read as %q (%s)", msg, m.Facts.Summary.Text, m.Facts.Summary.Kind)
+		}
+	}
+}
+
 func TestPlainMessages(t *testing.T) {
 	hash := "0x" + strings.Repeat("c3", 32)
 	cases := []struct {

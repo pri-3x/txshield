@@ -339,10 +339,17 @@ func TestWastedFees(t *testing.T) {
 			ac.Tx.MaxPriorityFeePerGas = new(big.Int).Mul(big.NewInt(gwei), big.NewInt(1e9))
 		}
 	}
+	oldPrice := func(gwei int64) opt {
+		return func(ac *interfaces.AnalysisContext) {
+			ac.Tx.GasPrice = new(big.Int).Mul(big.NewInt(gwei), big.NewInt(1e9))
+		}
+	}
 	for name, c := range map[string]struct {
 		ac   *interfaces.AnalysisContext
 		want models.Severity
 	}{
+		"a gas price of 5,000 gwei":   {ctxFor(t, router, 0, common.FromHex("0x12345678"), uses(200_000), oldPrice(5000)), models.SeverityMedium},
+		"a gas price of 30 gwei":      {ctxFor(t, router, 0, common.FromHex("0x12345678"), uses(200_000), oldPrice(30)), 0},
 		"an approval that mints":      {ctxFor(t, usdc, 0, approve, uses(5_000_000)), models.SeverityMedium},
 		"an ordinary approval":        {ctxFor(t, usdc, 0, approve, uses(46_000)), 0},
 		"a big job elsewhere":         {ctxFor(t, router, 0, common.FromHex("0x12345678"), uses(5_000_000)), 0},
@@ -397,6 +404,46 @@ func TestScamsDocumented(t *testing.T) {
 	for _, s := range all {
 		if strings.HasPrefix(s.Name, "scam-") && !strings.Contains(string(doc), "`"+s.Name+"`") {
 			t.Errorf("%s is missing from docs/scams.md", s.Name)
+		}
+	}
+}
+
+// A fee of a few cents is no loss that deserves "don't sign this", and moving
+// 0 tokens is none at all.
+func TestNextToNothing(t *testing.T) {
+	for wei, want := range map[int64]models.Severity{1_000_000_000: models.SeverityLow, 99_999_999_999_999: models.SeverityLow, 100_000_000_000_000: models.SeverityHigh} {
+		got := runAll(t, ctxFor(t, drainer, wei, cd(t, "claim()"), sim(nil, nil, nil)))["TXS-VALUE-003"]
+		if len(got) != 1 || got[0].Severity != want {
+			t.Errorf("%d wei: %+v", wei, got)
+		}
+	}
+	lacks(t, runAll(t, ctxFor(t, usdc, 0, cd(t, "withdraw(uint256)", big.NewInt(0)), sim([]models.AssetTransfer{erc20(usdc, user, common.Address{}, "0")}, nil, nil))), "TXS-VALUE-001", "TXS-VALUE-003", "TXS-VALUE-005")
+	// A token on top is a loss, however small the ETH is.
+	got := runAll(t, ctxFor(t, drainer, 1, cd(t, "claim()"), sim([]models.AssetTransfer{erc20(usdc, user, attacker, "1000")}, nil, nil)))["TXS-VALUE-003"]
+	if len(got) != 1 || got[0].Severity != models.SeverityHigh {
+		t.Errorf("a token on top: %+v", got)
+	}
+}
+
+// Routers carry the steps of a swap with them. An approval in there is the
+// router's own; a transferFrom, or a call for the signer's own smart account,
+// can take the signer's tokens.
+func TestStepsOfASwap(t *testing.T) {
+	approve := cd(t, "approve(address,uint256)", attacker, big.NewInt(5))
+	quiet := sim(nil, nil, nil)
+	for name, c := range map[string]struct {
+		ctx  *interfaces.AnalysisContext
+		want models.Severity
+	}{
+		"a step of a swap":         {ctxFor(t, drainer, 0, cd(t, "swapThrough(uint256,bytes)", big.NewInt(1), approve), quiet), models.SeverityLow},
+		"not simulated":            {ctxFor(t, drainer, 0, cd(t, "swapThrough(uint256,bytes)", big.NewInt(1), approve)), models.SeverityHigh},
+		"takes the user's tokens":  {ctxFor(t, drainer, 0, cd(t, "swapThrough(uint256,bytes)", big.NewInt(1), cd(t, "transferFrom(address,address,uint256)", user, attacker, big.NewInt(5))), quiet), models.SeverityHigh},
+		"for a smart account":      {ctxFor(t, drainer, 0, cd(t, "execute(bytes32,bytes)", [32]byte{1}, approve), quiet), models.SeverityHigh},
+		"my own delegated account": {ctxFor(t, user, 0, cd(t, "swapThrough(uint256,bytes)", big.NewInt(1), approve), quiet), models.SeverityHigh},
+	} {
+		got := runAll(t, c.ctx)["TXS-PATTERN-008"]
+		if len(got) == 0 || got[0].Severity != c.want {
+			t.Errorf("%s: %+v, want %s", name, got, c.want)
 		}
 	}
 }

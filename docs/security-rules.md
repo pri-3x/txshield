@@ -70,7 +70,7 @@ checked against its published source code before it was added.
 | TXS-INTERACT-001 | Interaction with a blocklisted address | critical/high | rep | Any role (target, recipient, parameter, traced call) except spender-only (APPROVAL-005 covers that). |
 | TXS-INTERACT-002 | Interaction with a suspicious address | high/medium | rep | |
 | TXS-INTERACT-003 | Target contract has no reputation record | low/low | rep | "Requires investigation", not malicious. Not raised for plain transfers. |
-| TXS-INTERACT-004 | Unverified contract | medium/medium | chain + source | Call targets, approval spenders, and the implementation behind a proxy. Silent when no registry covers the chain or a lookup failed. |
+| TXS-INTERACT-004 | Unverified contract | medium/medium | chain + source | Call targets, approval spenders, and the implementation behind a proxy. Low when the simulation shows that the call takes nothing: no payment beyond a tiny fee (0.0001 ETH), nothing else leaves the wallet, nobody gets a permission. Silent when no registry covers the chain or a lookup failed. |
 | TXS-INTERACT-005 | Function call sent to an account without code | medium/high | chain | Wrong address or wrong network. |
 | TXS-INTERACT-006 | Execution reaches contracts not named in calldata | info/low | sim (trace) | Lists them. Routers legitimately call pools. |
 | TXS-INTERACT-007 | Address imitates one you know | critical/high | calldata + chain | The first and last three characters agree with the sender's own address, a listed application or token, or an address that the sender paid recently (address poisoning). See below. |
@@ -96,8 +96,8 @@ and stay silent when the transaction reverts or simulation did not run.
 |---|---|---|---|---|
 | TXS-VALUE-001 | Unexpected asset leaves the wallet | high/medium | sim | Token not referenced anywhere in calldata (including decoded swap paths, and address-shaped arguments of undecoded calls). Receipt and debt tokens that a well-known lending application destroys do not count. |
 | TXS-VALUE-002 | Several different assets leave the wallet | high/medium | sim | 3 or more distinct assets. |
-| TXS-VALUE-003 | Assets leave and nothing comes back | high/medium | sim | Skipped for explicit sends (transfer, safeTransferFrom, plain ETH), unless the target keeps the payment for itself. Low when a known function pays into a well-known lending application or bridge on the sender's own behalf. Also when the payout of a Uniswap position goes to someone else, and (medium/high) when a contract pays a personal account and the sender gets nothing, as when a deposit is withdrawn to a thief. |
-| TXS-VALUE-004 | Native currency sent to a non-payable or unrecognized function | medium/high | calldata | Low confidence for unrecognized functions. |
+| TXS-VALUE-003 | Assets leave and nothing comes back | high/medium | sim | Skipped for explicit sends (transfer, safeTransferFrom, plain ETH), unless the target keeps the payment for itself. Low below 0.0001 ETH, and when a known function pays into a well-known lending application or bridge on the sender's own behalf. Also when the payout of a Uniswap position goes to someone else, and (medium/high) when a contract pays a personal account and the sender gets nothing, as when a deposit is withdrawn to a thief. |
+| TXS-VALUE-004 | Native currency sent to a non-payable or unrecognized function | medium/high | calldata | Low confidence for unrecognized functions, and low severity below 0.0001 ETH. |
 | TXS-VALUE-005 | Entire balance leaves the wallet | low/high | sim | Medium when plain transfers send at least 90 % of a token or of the ETH, or an NFT to a personal account. Low when an application uses the balance (selling everything), or when it is worth less than 0.001 ETH. |
 | TXS-VALUE-006 | You give far more than you get | high/medium | sim + price | What comes back is worth less than half of what is given. Confidence is high below a tenth. Silent below 0.01 ETH, and when anything received has no known price. |
 | TXS-VALUE-007 | Your money only comes back if the contract wants it to | high/medium | sim | At least 0.01 ETH goes in, at least 90 % comes straight back, and nothing else happens. Contracts do this only while they are checked. |
@@ -123,12 +123,12 @@ a token without a price is never guessed.
 | TXS-PATTERN-005 | Proxy upgrade or admin change | high/high | calldata | |
 | TXS-PATTERN-006 | Self-destruct during execution | medium/high | sim (trace) | |
 | TXS-PATTERN-007 | Flash loan | low/medium | calldata/trace | Aave, Balancer, Uniswap V3 `flash`, ERC-3156, V2 flash swaps. |
-| TXS-PATTERN-008 | Token transfer or approval hidden in forwarded calldata | high/medium | calldata | Scans `bytes` arguments and raw ABI words of unknown calls. High confidence when the embedded call moves the sender's tokens. |
+| TXS-PATTERN-008 | Token transfer or approval hidden in forwarded calldata | high/medium | calldata | Scans `bytes` arguments and raw ABI words of unknown calls. High confidence when the embedded call moves the sender's tokens. Low when the simulation went through and the call (`approve`, `transfer`, `setApprovalForAll`) can only concern the contract's own tokens, as in the steps of a swap. |
 | TXS-PATTERN-009 | Extra data after encoded arguments | info/high | calldata | Trailing bytes or non-canonical encoding. |
 | TXS-PATTERN-010 | Re-entrant call | info/low | sim (trace) | Callbacks re-enter by design. |
 | TXS-PATTERN-011 | Approves an order or transaction ahead of time | medium/high | calldata | `setPreSignature` (CoW Swap), `approveHash` (Safe) and `validate` (Seaport). Critical when a Seaport order pays the sender nothing. |
 | TXS-PATTERN-012 | Swap accepts any price | medium/high | calldata (+ price) | Uniswap swaps with a minimum of 0 and no limit later in the transaction. Silent when what is paid is known to be worth less than 0.01 ETH. |
-| TXS-PATTERN-013 | Costs far more in fees than it should | medium/high | sim | An approval or transfer that uses more than 500,000 gas, or a priority fee above 500 gwei that adds up to more than 0.01 ETH. |
+| TXS-PATTERN-013 | Costs far more in fees than it should | medium/high | sim | An approval or transfer that uses more than 500,000 gas, or a priority fee above 500 gwei that adds up to more than 0.01 ETH. An old-style gas price counts as a priority fee, because wallets treat it like one. |
 
 ## Simulation (`internal/security/rules/pattern.go`)
 
@@ -149,15 +149,15 @@ simulated and judged as if the signer sent it.
 |---|---|---|---|---|
 | TXS-SIGN-001 | Signature grants a token permission | low/high | message | EIP-2612, DAI, Permit2, ERC-721 and ERC-1155 permits. The approval rules judge spender and amount. |
 | TXS-SIGN-002 | Signature moves tokens directly | medium/high | message | EIP-3009, Permit2 signature transfers. Low with a Permit2 witness (extra terms), if the receiving contract is well known or has published its source code, so that it can be expected to enforce them. |
-| TXS-SIGN-003 | Order gives assets away for nothing | critical/high | message | Orders of Seaport (single and bulk), CoW Swap, UniswapX, 1inch, 0x and Blur that pay the signer nothing or next to nothing, for example because the proceeds go to someone else. Medium when an unknown contract receives them and may pass them on. |
+| TXS-SIGN-003 | Order gives assets away for nothing | critical/high | message | Orders of Seaport (single and bulk), CoW Swap, UniswapX, 1inch, 0x and Blur that pay the signer nothing or next to nothing, for example because the proceeds go to someone else. Medium when an unknown contract receives them and may pass them on, and when the order is in the name of another account, which may be a smart account of the signer. |
 | TXS-SIGN-004 | Blind signature (eth_sign) | critical/high | message | high/medium when the data is readable text. |
 | TXS-SIGN-005 | Message cannot be read | medium/high | message | A hash or binary data sent through `personal_sign`, or a call that someone else sends for the signer and that could not be read or simulated. |
 | TXS-SIGN-006 | Sign-in message is for a different site | high/high | message + `origin` | EIP-4361 domain, and Polymarket's login, compared with the site that asks. Medium for a sign-in text of a site's own that names another site. Silent without `origin`. |
 | TXS-SIGN-007 | Signature is for another network | medium/high | message | The EIP-712 domain names another chain than the wallet's. |
 | TXS-SIGN-008 | Message can be shown differently than it is signed | high/high | message | Values that do not fit their type, undeclared or repeated fields, hidden characters. medium/medium when the mismatch is harmless. |
 | TXS-SIGN-009 | Unrecognized message that may move assets | medium/medium | message | Heuristic, from type and field names. |
-| TXS-SIGN-010 | Order pays you far less than it should | high/high | message (+ price) | Most of the price goes to others, or the order pays less than half of the market value. Medium for an NFT sold for less than 0.00001 ETH, and for a bid that uses at least 90 % of a token balance. |
-| TXS-SIGN-011 | Message acts on your account at an exchange | medium/high | message (+ `origin`) | Hyperliquid: sending, withdrawing, a trading key for someone else, and (critical) handing the account over. Low when the exchange's own site asks, except for the last one. |
+| TXS-SIGN-010 | Order pays you far less than it should | high/high | message (+ price) | Most of the price goes to others, or the order pays less than half of the market value. Medium for an NFT sold for less than 0.00001 ETH, or for less than 0.01 ETH to a buyer that the order names, and for a bid that uses at least 90 % of a token balance. |
+| TXS-SIGN-011 | Message acts on your account at an exchange | medium/high | message (+ `origin`) | Hyperliquid: sending, withdrawing, a trading key for someone else, and (critical) handing the account over. Low when the exchange's own site asks, except for the last one. Blur: listings and bids, whose prices are only in the message as a hash; low on Blur's own site or when the site is not known. |
 
 A message TxShield does not recognize, or cannot read, never gets high
 confidence, and its verdict says so.
