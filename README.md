@@ -13,7 +13,8 @@ interactions, and returns a transparent, explainable risk report.
 > and what was not.
 
 **[Try the browser extension](docs/try-it.md)** on Ethereum or Sepolia: no
-account, no key, about two minutes.
+account, no key, about two minutes. The website is
+<https://pri-3x.github.io/txshield/> (source in [`website/`](website)).
 
 TxShield never asks for private keys, never signs, and never broadcasts. It will
 never call a transaction "safe": its strongest positive verdict is *"No significant

@@ -1,0 +1,293 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self' data:; font-src 'self'; base-uri 'none'; form-action 'none'">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="color-scheme" content="dark">
+  <meta name="theme-color" content="#07090c">
+  <meta name="referrer" content="no-referrer">
+  <title>TxShield: see what you sign, before you sign it</title>
+  <meta name="description" content="A free browser extension that reads what a website asks your crypto wallet to do, and stops it when it looks like a scam.">
+  <meta property="og:type" content="website">
+  <meta property="og:url" content="https://pri-3x.github.io/txshield/">
+  <meta property="og:title" content="See what you sign, before you sign it.">
+  <meta property="og:description" content="TxShield reads what a website asks your crypto wallet to do, and stops it when it looks like a scam.">
+  <meta property="og:image" content="https://pri-3x.github.io/txshield/share.jpg">
+  <meta property="og:image:width" content="1200">
+  <meta property="og:image:height" content="630">
+  <meta property="og:image:alt" content="A TxShield warning: Don't sign this. It puts your whole account under the control of a stranger.">
+  <meta name="twitter:card" content="summary_large_image">
+  <link rel="canonical" href="https://pri-3x.github.io/txshield/">
+  <link rel="icon" href="icon.svg" type="image/svg+xml">
+  <link rel="preload" href="fonts/instrument-serif-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="preload" href="fonts/geist-latin.woff2" as="font" type="font/woff2" crossorigin>
+  <link rel="stylesheet" href="style.css">
+  <script src="tabs.js" defer></script>
+</head>
+<body>
+  <a class="skip" href="#main">Skip to content</a>
+
+  <svg class="defs" aria-hidden="true" focusable="false">
+    <symbol id="logo" viewBox="0 0 24 27">
+      <path d="M12 .75 1.25 4.6v8.4c0 6.3 4.3 10.9 10.75 13.2 6.45-2.3 10.75-6.9 10.75-13.2V4.6L12 .75Z" fill="#f4f7f5"/>
+      <path d="M6.25 10.5h11.5" stroke="#07090c" stroke-width="2.4"/>
+      <path d="M6.25 15.25h6.5" stroke="#2f9c8d" stroke-width="2.4"/>
+    </symbol>
+  </svg>
+
+  <header class="top">
+    <div class="bar">
+      <a class="name" href="#main"><svg width="21" height="24" aria-hidden="true"><use href="#logo"/></svg><span><b>Tx</b>Shield</span></a>
+      <nav aria-label="Main">
+        <a href="#compare">See it work</a>
+        <a href="#limits">What it misses</a>
+        <a href="https://github.com/pri-3x/txshield">Source code</a>
+      </nav>
+      <a class="btn primary small" href="#install">Get TxShield</a>
+    </div>
+  </header>
+
+  <main id="main">
+    <section class="hero wrap">
+      <div class="pitch">
+        <h1>See what you sign, before you sign it.</h1>
+        <p class="lead">TxShield is a free browser extension. It reads what a website asks your crypto wallet to do. If that looks like a scam, it stops the request before your wallet opens and tells you why.</p>
+        <div class="buttons">
+          <a class="btn primary" href="#install">Get TxShield</a>
+          <a class="btn glass" href="#compare">See it work</a>
+        </div>
+        <p class="note">Early test version, for Ethereum and the Sepolia test network. You need a computer with Chrome, Edge or Brave.</p>
+      </div>
+
+      <figure class="shown">
+        <div class="warning high">
+          <p class="brand"><svg width="18" height="20" aria-hidden="true"><use href="#logo"/></svg><span><b>TX</b>SHIELD</span><span class="where">to 0x3f5B…6E1C · Ethereum</span></p>
+          <div class="verdict">
+            <p class="says">Don't sign this. It puts your whole account under the control of 0x9b1E…C46d.</p>
+            <p class="score">
+              <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="18 2" stroke-dashoffset="-1"/><circle class="on" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="18 2 18 2 18 42" stroke-dashoffset="-1"/></svg>
+              <span class="points"><b>60</b> of 100</span><span class="band">High risk</span>
+            </p>
+          </div>
+          <div class="part">
+            <p class="label">Why</p>
+            <ul class="why"><li><span class="sev high">High</span><span>Hands your account to a contract</span></li></ul>
+          </div>
+          <div class="part">
+            <p class="label">What to do</p>
+            <p>Do not sign if a website asks for this. Only your wallet itself should offer to upgrade your account.</p>
+          </div>
+        </div>
+        <figcaption>What TxShield said about a scam that takes over a whole account.</figcaption>
+      </figure>
+    </section>
+
+    <section id="compare" class="wrap block">
+      <div class="head">
+        <h2>The same request, twice.</h2>
+        <p>First as the website sends it to your wallet. Then as TxShield explains it. The part that matters is marked.</p>
+      </div>
+
+      <div class="compare" data-tabs>
+        <div class="tabs" aria-label="Example requests" hidden>
+          <button type="button" id="tab-permission" aria-controls="permission">Token permission</button>
+          <button type="button" id="tab-login" aria-controls="login">Login</button>
+          <button type="button" id="tab-payment" aria-controls="payment">Normal payment</button>
+        </div>
+
+        <div class="pair high" id="permission">
+          <div class="raw">
+            <h3>What the website sends</h3>
+<pre tabindex="0" aria-label="The raw request">eth_signTypedData_v4
+{
+  "primaryType": "Permit",
+  "domain": {
+    "name": "USD Coin",
+    "version": "2",
+    "chainId": 1,
+    "verifyingContract": "0xA0b86991c6218b36c1d19D4a2e9Eb0cE3606eB48"
+  },
+  "message": {
+    "owner": "0x3f5b0a6c1d92e84b7a6d05c3e1f8b92740ad6e1c",
+    <mark>"spender": "0x9b1e64a0c2d7f3385e0a4c91d6b87f2e503ac46d"</mark>,
+    <mark>"value": "115792089237316195423570985008687907853269984665640564039457584007913129639935"</mark>,
+    "nonce": 0,
+    "deadline": "1999999999"
+  }
+}</pre>
+            <p class="gloss">A stranger’s address, and the largest number that fits. No money moves when you sign, so it looks harmless.</p>
+          </div>
+          <div class="told">
+            <h3>What TxShield tells you</h3>
+            <div class="warning high">
+              <p class="brand"><svg width="18" height="20" aria-hidden="true"><use href="#logo"/></svg><span><b>TX</b>SHIELD</span><span class="where">token permission · Ethereum</span></p>
+              <div class="verdict">
+                <p class="says">Don't sign this. It lets 0x9b1E…C46d take an unlimited amount of your USDC*, without another confirmation.</p>
+                <p class="score">
+                  <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="18 2" stroke-dashoffset="-1"/><circle class="on" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="18 2 18 2 18 2 1 39" stroke-dashoffset="-1"/></svg>
+                  <span class="points"><b>62</b> of 100</span><span class="band">High risk</span>
+                </p>
+              </div>
+              <div class="part">
+                <p class="label">Why</p>
+                <ul class="why">
+                  <li><span class="sev high">High</span><span>Approval to an externally owned account</span></li>
+                  <li><span class="sev moderate">Medium</span><span>Unlimited token allowance</span></li>
+                  <li><span class="sev low">Low</span><span>Signature grants a token permission</span></li>
+                </ul>
+              </div>
+              <div class="part">
+                <p class="label">What to do</p>
+                <p>Confirm you intend to let this specific account spend your tokens. If a website asked for this approval, treat it as phishing.</p>
+              </div>
+              <p class="fine">* token name and decimals reported by the token contract, unverified.</p>
+            </div>
+          </div>
+        </div>
+
+        <div class="pair high" id="login">
+          <div class="raw">
+            <h3>What the website sends</h3>
+<pre tabindex="0" aria-label="The raw request">personal_sign, from a page on free-mint.example
+
+<mark>app.example.org</mark> wants you to sign in with your Ethereum account:
+0x3f5B0a6c1d92E84b7a6D05c3e1F8B92740Ad6E1c
+
+Welcome back.
+
+URI: <mark>https://app.example.org</mark>
+Version: 1
+Chain ID: 1
+Nonce: 8f3k2l1m
+Issued At: 2026-12-26T16:05:00.000Z</pre>
+            <p class="gloss">You are on one site, and the message logs in to another. Whoever gets your signature can use it there.</p>
+          </div>
+          <div class="told">
+            <h3>What TxShield tells you</h3>
+            <div class="warning high">
+              <p class="brand"><svg width="18" height="20" aria-hidden="true"><use href="#logo"/></svg><span><b>TX</b>SHIELD</span><span class="where">sign-in message · Ethereum</span></p>
+              <div class="verdict">
+                <div>
+                  <p class="says">Don't sign this. It would log someone in to app.example.org, which is not the site you are on.</p>
+                  <p class="sub">Sign in to app.example.org</p>
+                </div>
+                <p class="score">
+                  <svg viewBox="0 0 100 100" aria-hidden="true"><circle cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="18 2" stroke-dashoffset="-1"/><circle class="on" cx="50" cy="50" r="46" pathLength="100" stroke-dasharray="18 2 18 2 18 42" stroke-dashoffset="-1"/></svg>
+                  <span class="points"><b>60</b> of 100</span><span class="band">High risk</span>
+                </p>
+              </div>
+              <div class="part">
+                <p class="label">Why</p>
+                <ul class="why"><li><span class="sev high">High</span><span>Sign-in message is for a different site</span></li></ul>
+              </div>
+              <div class="part">
+                <p class="label">What to do</p>
+                <p>Do not sign. Open the real site yourself and sign in there.</p>
+              </div>
+            </div>
+          </div>
+        </div>
+
+        <div class="pair low" id="payment">
+          <div class="raw">
+            <h3>What the website sends</h3>
+<pre tabindex="0" aria-label="The raw request">eth_sendTransaction
+{
+  "from": "0x3f5b0a6c1d92e84b7a6d05c3e1f8b92740ad6e1c",
+  <mark>"to": "0x5c02a5f0d4b1e6c7398af2d16e0b7c4498d3f1a7"</mark>,
+  <mark>"value": "0x2386f26fc10000"</mark>
+}</pre>
+            <p class="gloss">The amount is written in a form that only computers read easily. It means 0.01 ETH.</p>
+          </div>
+          <div class="told">
+            <h3>What TxShield tells you</h3>
+            <p class="toast"><svg width="18" height="20" aria-hidden="true"><use href="#logo"/></svg><span>You send 0.01 ETH to 0x5c02…f1A7. Risk score 0 of 100. TxShield does not catch everything, so compare this with your wallet.</span></p>
+            <p class="gloss">Just a short note in the corner. It goes away by itself, and your wallet opens as usual.</p>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <section class="wrap block">
+      <div class="head">
+        <h2>It steps in before your wallet does.</h2>
+      </div>
+      <ol class="steps">
+        <li><h3>A website asks</h3><p>It wants a payment, a permission, a login or a signature. Your wallet has not opened yet.</p></li>
+        <li><h3>TxShield checks</h3><p>It tries the transaction out without sending it, reads what a signature would allow, and looks for known scams.</p></li>
+        <li><h3>You decide</h3><p>If something looks wrong, you see a warning, with “Reject” as the first choice. If not, your wallet opens.</p></li>
+      </ol>
+    </section>
+
+    <section id="install" class="wrap block">
+      <div class="panel install">
+        <div class="get">
+          <h2>Get TxShield</h2>
+          <p>You install it by hand for now, which takes about two minutes. The Chrome Web Store version is waiting for Google’s review.</p>
+          <a class="btn primary" href="https://github.com/pri-3x/txshield/releases/download/extension-v0.3.0/txshield-extension.zip">Download the zip</a>
+          <p class="note">Free, with no account. For Chrome, Edge and Brave (version 119 or later) on a computer. It does not work on phones.</p>
+        </div>
+        <ol class="todo">
+          <li>Unzip the download, and keep the folder somewhere it can stay.</li>
+          <li>Open <code>chrome://extensions</code> in a new tab. In Edge it is <code>edge://extensions</code>, in Brave <code>brave://extensions</code>.</li>
+          <li>Turn on <b>Developer mode</b>.</li>
+          <li>Click <b>Load unpacked</b> and choose the unzipped folder. TxShield’s own page opens, and should say “Connected”.</li>
+          <li>Reload the crypto sites you already have open.</li>
+        </ol>
+        <p class="after">Want to see a warning? MetaMask has a test page with fake scams on it. Use an empty wallet, and follow <a href="https://github.com/pri-3x/txshield/blob/main/docs/try-it.md#try-it">the five tests in the guide</a>.</p>
+      </div>
+    </section>
+
+    <section id="limits" class="wrap block limits">
+      <div class="head">
+        <h2>It will never tell you that something is safe.</h2>
+        <p>TxShield finds a lot, but not everything. A request that passes can still be a scam, so keep reading what your wallet shows you.</p>
+      </div>
+      <dl class="rows">
+        <div><dt>New scams</dt><dd>Its list of known scam addresses is old. A newer scam is stopped only when the request itself looks dangerous.</dd></div>
+        <div><dt>Other networks</dt><dd>It fully checks Ethereum and Sepolia. Anywhere else, it stops a transaction and says that it could not fully check it.</dd></div>
+        <div><dt>Your wallet’s own buttons</dt><dd>It sees what websites ask for. It does not see what you start inside your wallet.</dd></div>
+        <div><dt>Phones</dt><dd>It does not see requests that you approve in a phone wallet after scanning a QR code.</dd></div>
+      </dl>
+    </section>
+
+    <section id="privacy" class="wrap block">
+      <div class="head">
+        <h2>What leaves your browser.</h2>
+        <p>To check a request, TxShield sends it to our server, which looks up the addresses at a public Ethereum node. Requests are not stored, not sold and not used for ads. <a href="https://github.com/pri-3x/txshield/blob/main/docs/privacy.md">Read the privacy policy</a></p>
+      </div>
+      <div class="panel data">
+        <div>
+          <h3>Sent, to check a request</h3>
+          <ul>
+            <li>The transaction or message</li>
+            <li>Your wallet address</li>
+            <li>The website’s address, only for logins and exchange messages</li>
+            <li>Your internet (IP) address, as with any website</li>
+          </ul>
+        </div>
+        <div>
+          <h3>Never sent</h3>
+          <ul>
+            <li>Your keys and recovery phrase, which it cannot see</li>
+            <li>Your browsing history</li>
+            <li>What you type</li>
+            <li>Anything else on the page</li>
+          </ul>
+        </div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="wrap">
+    <p class="ask">Found a scam it missed, or a false alarm? <a href="https://github.com/pri-3x/txshield/issues">Tell us on GitHub</a>. Reports are public, so leave out your wallet address.</p>
+    <ul>
+      <li><a href="https://github.com/pri-3x/txshield/blob/main/docs/try-it.md">Guide</a></li>
+      <li><a href="https://github.com/pri-3x/txshield/blob/main/docs/privacy.md">Privacy policy</a></li>
+      <li><a href="https://github.com/pri-3x/txshield">Source code</a></li>
+    </ul>
+    <p class="fine">TxShield is an independent open-source project. It is not made or endorsed by MetaMask or any other wallet.</p>
+  </footer>
+</body>
+</html>
