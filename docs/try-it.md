@@ -23,7 +23,7 @@ and cannot send or sign anything.
 ## Install (2 minutes)
 
 1. Download
-   **[txshield-extension.zip](https://github.com/pri-3x/txshield/releases/download/extension-v0.3.0/txshield-extension.zip)**.
+   **[txshield-extension.zip](https://github.com/pri-3x/txshield/releases/download/extension-v0.4.1/txshield-extension.zip)**.
 2. Unzip it, and keep the folder somewhere it can stay. The browser loads
    TxShield from it, so deleting the folder removes TxShield.
 3. Open `chrome://extensions` in a new tab (Edge: `edge://extensions`, Brave:
@@ -32,9 +32,9 @@ and cannot send or sign anything.
 5. Click **Load unpacked** and choose the unzipped folder, the one with
    `manifest.json` in it.
 
-A TxShield page opens. If it tells you what is sent and asks for your OK, read it
-and click **Agree and turn on**. Then it should say **"Connected. Networks:
-Ethereum, Sepolia."** There is nothing to fill in.
+A TxShield page opens. It tells you what is sent and asks for your OK: read it and
+click **Agree and turn on**. Then it should say **"Connected. Networks: Ethereum,
+Sepolia."** There is nothing to fill in.
 
 **Reload pages that were already open.** TxShield protects only pages that load
 after it was installed. Its button (behind the puzzle icon in the toolbar) tells
@@ -100,8 +100,9 @@ Only requests to your wallet are sent, never your browsing. The
 
 **To update,** download the new zip, replace the files in your TxShield folder
 with the new ones, and click the round arrow on TxShield's card in
-`chrome://extensions`. Then reload your open pages. New versions are not
-installed automatically.
+`chrome://extensions`. Then reload your open pages. If you had version 0.3.0 or
+older, TxShield asks for your OK once. New versions are not installed
+automatically.
 
 **To remove it,** click **Remove** in `chrome://extensions` and delete the
 folder.

@@ -114,8 +114,8 @@ reach a wallet in four ways, and TxShield stands in all of them:
   (the list is `NAMES` in `src/inpage.js`);
 - MetaMask's direct line to websites (`chrome.runtime.connect`).
 
-Version 0.3.0 was used with the real MetaMask. The other ways are tested with
-stand-ins that behave like these wallets, not yet with the real ones.
+Versions 0.3.0 and 0.4.1 were used with the real MetaMask. The other ways are
+tested with stand-ins that behave like these wallets, not yet with the real ones.
 Not covered: wallets on a phone (WalletConnect, QR codes, a wallet's own
 browser), and other systems such as Solana and Bitcoin, also when the same wallet
 extension offers them.
