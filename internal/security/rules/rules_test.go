@@ -260,6 +260,33 @@ func TestUnverifiedAndCalldataToEOA(t *testing.T) {
 	}
 	has(t, runAll(t, ctxFor(t, usdc, 0, cd(t, "transfer(address,uint256)", attacker, big.NewInt(1)), unverified)), "TXS-INTERACT-004")
 
+	// It cannot take what it is not given, however it behaves later.
+	quiet, play := sim(nil, nil, nil), cd(t, "play(uint256)", big.NewInt(1))
+	severity := func(ctx *interfaces.AnalysisContext) models.Severity {
+		t.Helper()
+		got := runAll(t, ctx)
+		has(t, got, "TXS-INTERACT-004")
+		return got["TXS-INTERACT-004"][0].Severity
+	}
+	for name, c := range map[string]struct {
+		ctx  *interfaces.AnalysisContext
+		want models.Severity
+	}{
+		"nothing to take":      {ctxFor(t, usdc, 0, play, unverified, quiet), models.SeverityLow},
+		"not simulated":        {ctxFor(t, usdc, 0, play, unverified), models.SeverityMedium},
+		"a tiny fee":           {ctxFor(t, usdc, 5, play, unverified, quiet), models.SeverityLow},
+		"it is paid":           {ctxFor(t, usdc, 1e15, play, unverified, quiet), models.SeverityMedium},
+		"it takes tokens":      {ctxFor(t, usdc, 0, play, unverified, sim([]models.AssetTransfer{erc20(attacker, user, attacker, "1")}, nil, nil)), models.SeverityMedium},
+		"it gives permissions": {ctxFor(t, usdc, 0, cd(t, "approve(address,uint256)", attacker, big.NewInt(1)), unverified, quiet), models.SeverityMedium},
+		"my own account": {ctxFor(t, user, 0, play, quiet, func(ac *interfaces.AnalysisContext) {
+			ac.Contracts[user] = &models.ContractInfo{IsContract: true, Verified: &f}
+		}), models.SeverityMedium},
+	} {
+		if got := severity(c.ctx); got != c.want {
+			t.Errorf("%s: severity %s, want %s", name, got, c.want)
+		}
+	}
+
 	eoa := code(map[common.Address]bool{attacker: false})
 	has(t, runAll(t, ctxFor(t, attacker, 0, []byte{1, 2, 3, 4}, eoa)), "TXS-INTERACT-005")
 	lacks(t, runAll(t, ctxFor(t, attacker, 1, nil, eoa)), "TXS-INTERACT-005") // plain ETH transfer

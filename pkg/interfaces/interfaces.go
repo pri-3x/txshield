@@ -237,6 +237,8 @@ type SignedOrder struct {
 	// PassesOn is set when the order pays through a contract that hands the
 	// money on under terms that are not part of the message.
 	PassesOn bool
+	// OnlyFor is the only account that can accept the order, if it names one.
+	OnlyFor string
 }
 
 // Control is a permission to act for someone inside an application: to move

@@ -255,3 +255,100 @@ func TestRelayedCalls(t *testing.T) {
 		wantRules(t, judge(t, op(data)), "005")
 	}
 }
+
+// The orders of 0x name the only account that can accept them; MetaMask's test
+// page has a stolen one that sells a Doodle for 0.000042 WETH.
+func TestNFTOrders(t *testing.T) {
+	order := func(direction int, maker, taker, price string, fees ...any) *Interpretation {
+		head, rest, _ := strings.Cut(type0xERC721, ")")
+		fee, prop, _ := strings.Cut(rest, ")")
+		return interpret(t, input(payload(t, "ERC721Order", types(head+")", fee+")", prop), domain(spender), map[string]any{
+			"direction": direction, "maker": maker, "taker": taker, "expiry": "1900000000", "nonce": "1", "erc20Token": weth, "erc20TokenAmount": price,
+			"fees": append([]any{}, fees...), "erc721Token": nftToken, "erc721TokenId": "7", "erc721TokenProperties": []any{}})))
+	}
+	fee := map[string]any{"recipient": spender, "amount": "50000000000000000", "feeData": "0x"}
+
+	sale := order(0, signer, zero, "1"+eth, fee)
+	if s := sale.Facts; s.Summary.Standard != "0x" || s.Summary.ValidUntil == nil || s.Outgoing[0].Asset.TokenID != "7" || s.Incoming[0].Amount != "1"+eth {
+		t.Fatalf("sale = %+v", s)
+	}
+	wantRules(t, judgeWith(t, sale, market))
+	bid := order(1, signer, zero, "500000000000000000", fee)
+	if s := bid.Facts; s.Outgoing[0].Amount != "550000000000000000" || s.Incoming[0].Asset.Kind != models.AssetERC721 {
+		t.Fatalf("the buyer pays the fees on top: %+v", s)
+	}
+	wantRules(t, judgeWith(t, bid, market))
+
+	wantRules(t, judgeWith(t, order(0, signer, zero, "0"), market), "003")
+	wantRules(t, judgeWith(t, order(0, signer, zero, "1000000000000000"), market)) // cheap, but anyone can buy it
+	private := judgeWith(t, order(0, signer, spender, "42000000000000"), market)
+	wantRules(t, private, "010")
+	if f := private["TXS-SIGN-010"][0]; f.Severity != models.SeverityMedium || !strings.Contains(f.Description, spender) {
+		t.Errorf("a private sale for almost nothing: %+v", f)
+	}
+	wantRules(t, judgeWith(t, order(0, signer, spender, "1"+eth), market)) // a fair private sale
+
+	head, rest, _ := strings.Cut(type0xERC1155, ")")
+	f1155, prop, _ := strings.Cut(rest, ")")
+	many := interpret(t, input(payload(t, "ERC1155Order", types(head+")", f1155+")", prop), domain(spender), map[string]any{
+		"direction": 0, "maker": signer, "taker": zero, "expiry": "1900000000", "nonce": "1", "erc20Token": weth, "erc20TokenAmount": "1" + eth,
+		"fees": []any{}, "erc1155Token": nftToken, "erc1155TokenId": "7", "erc1155TokenProperties": []any{}, "erc1155TokenAmount": "3"})))
+	if a := many.Facts.Outgoing[0]; a.Asset.Kind != models.AssetERC1155 || a.Amount != "3" {
+		t.Errorf("three tokens = %+v", a)
+	}
+}
+
+func TestPrivateSeaportSales(t *testing.T) {
+	ape, toBuyer := []any{give(2, nftToken, "1")}, pay(2, nftToken, "1", spender)
+	wantRules(t, judgeWith(t, seaport(t, ape, []any{pay(0, zero, "1000000000000000", signer), toBuyer}), market), "010")
+	wantRules(t, judgeWith(t, seaport(t, ape, []any{pay(0, zero, "1"+eth, signer), toBuyer}), market))
+	wantRules(t, judgeWith(t, seaport(t, ape, []any{pay(0, zero, "1000000000000000", signer)}), market)) // open to everyone
+
+	// In the name of another account it is no loss for the signer, unless that
+	// account is a smart account of theirs.
+	o := order(0, spender)
+	o["offerer"] = token
+	got := judge(t, interpret(t, input(payload(t, "OrderComponents", orderTypes(), domain(spender), o))))
+	wantRules(t, got, "003")
+	if f := got["TXS-SIGN-003"][0]; f.Severity != models.SeverityMedium || !strings.Contains(f.Description, "smart account of yours") {
+		t.Errorf("an order of another account: %+v", f)
+	}
+}
+
+// OpenSea sends the number of payments along with every order without
+// declaring it. That is no reason to warn about its listings.
+func TestValuesOutsideTheSignature(t *testing.T) {
+	o := order("1"+eth, signer)
+	o["totalOriginalConsiderationItems"] = "1"
+	wantRules(t, judge(t, interpret(t, input(payload(t, "OrderComponents", orderTypes(), domain(spender), o)))))
+	o["note"] = "You get 100 ETH"
+	wantRules(t, judge(t, interpret(t, input(payload(t, "OrderComponents", orderTypes(), domain(spender), o)))), "008")
+
+	for field, rules := range map[string][]string{"version": nil, "salt": {"008"}} {
+		d := map[string]any{"name": "Test", "chainId": 1, "verifyingContract": spender, field: "0x" + strings.Repeat("1", 64)}
+		got := judge(t, interpret(t, input(payload(t, "OrderComponents", orderTypes(), d, order("1"+eth, signer)))))
+		t.Log(field)
+		wantRules(t, got, rules...)
+	}
+}
+
+func TestBlurListings(t *testing.T) {
+	order, fee, _ := strings.Cut(typeBlurV2, ")")
+	list := func(origin string, kind int) *Interpretation {
+		in := input(payload(t, "Order", types(order+")", fee), domain(spender), map[string]any{
+			"trader": signer, "collection": nftToken, "listingsRoot": common.Hash{1}.Hex(), "numberOfListings": "3", "expirationTime": "1900000000", "assetType": 0,
+			"makerFee": map[string]any{"recipient": zero, "rate": 0}, "salt": "1", "orderType": kind, "nonce": "0"}))
+		in.Origin = origin
+		return interpret(t, in)
+	}
+	for origin, want := range map[string]models.Severity{"https://blur.io": models.SeverityLow, "": models.SeverityLow, "https://blur-airdrop.example": models.SeverityMedium} {
+		got := judge(t, list(origin, 0))
+		wantRules(t, got, "011")
+		if f := got["TXS-SIGN-011"][0]; f.Severity != want || !strings.Contains(f.Description, "prices that the message does not show") {
+			t.Errorf("%q: %+v", origin, f)
+		}
+	}
+	if d := list("", 1).Facts.Summary.Description; !strings.HasPrefix(d, "Bid for 3") {
+		t.Errorf("a bid: %s", d)
+	}
+}

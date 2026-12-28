@@ -33,7 +33,7 @@ The toolbar button shows whether the server answers, which networks it is
 connected to, and from which risk level the full warning appears. The other
 settings are behind the button in its corner.
 
-Status: early version (v0.4.0). Chrome, Edge, and Brave, version 119 or later
+Status: early version (v0.4.1). Chrome, Edge, and Brave, version 119 or later
 (Manifest V3). Not yet in an extension store; the texts and pictures for the
 Chrome Web Store are in [`store/`](store/listing.md).
 
@@ -95,11 +95,35 @@ working on the warning's design. The API must allow the page's origin:
 
 | File | Runs in | Role |
 |---|---|---|
-| `src/inpage.js` | the page's JavaScript world, before any page script | Wraps EIP-1193 providers (`window.ethereum`, EIP-6963 announced providers, and the older `send` / `sendAsync`) so the requests above wait for TxShield. The wallet gets a copy taken before the check, so a page cannot change the request afterwards. A rejection reaches the dApp as error `4001`, the standard "user rejected" code. |
+| `src/inpage.js` | the page's JavaScript world, before any page script | Stands in front of every wallet it can find (see [Which wallets](#which-wallets)) so the requests above wait for TxShield. The wallet gets a copy taken before the check, so a page cannot change the request afterwards. A rejection reaches the dApp as error `4001`, the standard "user rejected" code. |
 | `src/content.js` | isolated extension world | Bridges the page and the extension, and draws the warning in a closed shadow root, as a modal dialog in the browser's top layer. The page can neither style it, cover it, nor take the focus from it: if something is drawn over it, the warning is raised again, and "Continue" works only after it has really been in view for half a second. If the page removes or keeps covering it, the request is rejected. Runs in embedded frames too; their warnings are drawn on the top page and name the frame that asked. All text is set with `textContent`, and only in system fonts, because a page could replace a named font with one whose letters are swapped. |
 | `src/background.js` | extension service worker | Holds the settings and calls `POST /api/v1/analyze` or `/api/v1/signatures/analyze`. Pages never see the API URL or key. |
 | `src/popup.html`, `src/options.html` | the toolbar popup and the settings page | Share `src/theme.css` (the dashboard's look, with its fonts in `src/fonts`) and `src/settings.js`. |
 | `src/lib.js` | everywhere | Pure logic: request building, the warn/allow decision, and the plain-language view of a report. |
+
+## Which wallets
+
+Any wallet extension for Ethereum-like networks, not only MetaMask. A website can
+reach a wallet in four ways, and TxShield stands in all of them:
+
+- the standard announcement (EIP-6963), which MetaMask, Trust Wallet, Uniswap,
+  Rabby and most others use;
+- `window.ethereum`, including the older `send` and `sendAsync`, also when a
+  wallet locks it so that nobody can replace it;
+- a wallet's own name, such as `window.okxwallet` or `window.phantom.ethereum`
+  (the list is `NAMES` in `src/inpage.js`);
+- MetaMask's direct line to websites (`chrome.runtime.connect`).
+
+Version 0.3.0 was used with the real MetaMask. The other ways are tested with
+stand-ins that behave like these wallets, not yet with the real ones.
+Not covered: wallets on a phone (WalletConnect, QR codes, a wallet's own
+browser), and other systems such as Solana and Bitcoin, also when the same wallet
+extension offers them.
+
+Requests are read the way MetaMask reads them, because a scam site can write
+them so that a checker stumbles: numbers and data without `0x`, an odd number of
+digits, two instructions in one transaction. An amount that wallets read
+differently is always shown, with both readings.
 
 ## Privacy
 
@@ -114,7 +138,8 @@ number when more is sent or someone else gets it, and everyone is asked again.
 Every request listed above (addresses, value, calldata, or the message text)
 goes to the API URL you configure, and nowhere else. The address of the site
 that asks is sent only with messages that one particular site should ask for:
-sign-in messages, and orders and logins of Hyperliquid and Polymarket. There it
+sign-in messages, orders and logins of Hyperliquid and Polymarket, and listings
+on Blur. There it
 is compared with the site that the message is for. Transactions are sent with `persist: false`, a
 server with install tokens enabled never stores them regardless, and message
 checks are never stored by any server. "Full report" puts the request behind
@@ -137,6 +162,11 @@ and cannot sign or send anything itself.
   page's address to the extension only while the popup is open).
 - **Not every message can be explained.** Message formats TxShield does not
   know are reported as unknown, with their fields, not guessed at.
+- **Programs on your computer.** TxShield sees what websites ask a wallet for.
+  A script that you run, and that has your secret key or recovery phrase, signs
+  by itself: no wallet opens, and neither the wallet nor TxShield can stop it.
+  Never put the key of a wallet with money in it into a project's files, and run
+  code you do not know with an empty wallet.
 - **Wallet Connect and other wallets outside the page** (a phone wallet
   paired by QR code) do not go through the browser's wallet API, so their
   requests are not seen.

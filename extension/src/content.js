@@ -80,12 +80,12 @@
     await present({ type: "checked" });
     if (!res || !res.ok) return fail(res && res.error ? res.error : `TxShield could not check this ${noun}.`);
     const settings = res.settings || {};
-    if (lib.decide(res.report, settings.threshold) === "allow") {
+    if (!built.note && lib.decide(res.report, settings.threshold) === "allow") {
       present({ type: "toast", text: lib.notice(res.report, settings) });
       return "continue";
     }
     const vm = (built.kind === "signature" ? lib.signatureViewModel : lib.viewModel)(res.report, settings, built.request);
-    return present({ type: "ask", vm: { ...vm, noun, frame: inFrame ? window.origin : "" } });
+    return present({ type: "ask", vm: { ...vm, noun, note: built.note, frame: inFrame ? window.origin : "" } });
   }
 
   // --- DOM ---------------------------------------------------------------
@@ -344,6 +344,7 @@
       const more = vm.error || vm.unchecked || vm.description;
       if (more) says.appendChild(el("p", "", more));
       if (vm.unchecked && vm.description) says.appendChild(el("p", "", vm.description));
+      if (vm.note) says.appendChild(el("p", "", vm.note));
       if (vm.frame) says.appendChild(el("p", "", `Asked by a page embedded in this one: ${vm.frame === "null" ? "a sandboxed frame" : vm.frame}`));
       says.id = "txs-desc";
       verdict.appendChild(says);

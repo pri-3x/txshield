@@ -155,9 +155,6 @@ func worthless(a models.SignedAsset) bool {
 func worthlessOrders(meta models.RuleMetadata, s *interfaces.SignatureFacts, ac *interfaces.AnalysisContext) []models.Finding {
 	var out []models.Finding
 	for i, o := range s.Orders {
-		if common.HexToAddress(o.Offerer) != ac.Tx.From {
-			continue
-		}
 		gives, gets := 0, 0
 		for _, a := range o.Outgoing {
 			if v, ok := new(big.Int).SetString(string(a.Amount), 10); ok && v.Sign() > 0 {
@@ -186,6 +183,11 @@ func worthlessOrders(meta models.RuleMetadata, s *interfaces.SignatureFacts, ac 
 				f.Description = fmt.Sprintf("The order pays the contract %s, which should pass the money on. The message does not say to whom.", payee.Hex())
 				f.Mitigation = "Sign only if you placed this order yourself on the exchange's own site."
 			}
+		}
+		if who := common.HexToAddress(o.Offerer); who != ac.Tx.From {
+			f.Severity = models.SeverityMedium
+			f.Title = "Order gives away the assets of another account"
+			f.Description += fmt.Sprintf(" It is in the name of %s, not of the account that signs. If that is a smart account of yours, it loses the assets.", who.Hex())
 		}
 		for _, a := range o.Outgoing {
 			if a.Asset.Address != "" && len(f.Subjects) < 10 {
@@ -474,6 +476,11 @@ func unfair(o interfaces.SignedOrder, ac *interfaces.AnalysisContext) (string, m
 	if slices.ContainsFunc(o.Outgoing, isNFT) {
 		if gets.Cmp(tinyPriceWei) < 0 {
 			return fmt.Sprintf("The order sells an NFT for %s wei, which is less than 0.00001 of the network's currency.", gets), models.SeverityMedium
+		}
+		// Thieves name themselves as the only buyer, so that nobody else is
+		// faster.
+		if o.OnlyFor != "" && gets.Cmp(tradeFloorWei) < 0 {
+			return fmt.Sprintf("Only %s can accept this order, and pays %s ETH for the NFT.", o.OnlyFor, core.Ether(gets)), models.SeverityMedium
 		}
 		return "", 0
 	}

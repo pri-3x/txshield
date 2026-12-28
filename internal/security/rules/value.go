@@ -45,7 +45,7 @@ func assetLabel(a models.AssetRef) string {
 func outflows(ac *interfaces.AnalysisContext) []models.AssetTransfer {
 	var out []models.AssetTransfer
 	for _, t := range ac.Simulation.AssetTransfers {
-		if common.HexToAddress(t.From) == ac.Tx.From {
+		if common.HexToAddress(t.From) == ac.Tx.From && t.Amount != "0" { // moving nothing is no loss
 			out = append(out, t)
 		}
 	}
@@ -170,7 +170,7 @@ func (netLossRule) Metadata() models.RuleMetadata {
 		DefaultConfidence: models.ConfidenceMedium,
 		Mitigation:        "Make sure you intend to give these assets away. Legitimate swaps, mints, and claims return something.",
 		FalsePositiveNotes: "Donations, fee payments, repaying loans, bridging (the return arrives on another chain), and deposits into protocols that track balances internally also match, and so do services that pay their customers out of a contract. " +
-			"Severity is low for the well-known lending applications and bridges on TxShield's built-in list, when it pays in for the sender with a function known to do that.",
+			"Severity is low for the well-known lending applications and bridges on TxShield's built-in list, when it pays in for the sender with a function known to do that, and for less than 0.0001 ETH.",
 	}
 }
 
@@ -336,6 +336,10 @@ func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext)
 		f.Evidence = append(f.Evidence, transferEvidence(t))
 	}
 	f.Description = "The sender gives away " + strings.Join(parts, ", ") + " and receives no assets in the simulation."
+	if nextToNothing(ac, outs) {
+		f.Title = "Next to nothing leaves the wallet"
+		f.Severity = models.SeverityLow
+	}
 	if app, ok := known.Deposit(ac); ok {
 		f.Severity = models.SeverityLow
 		if app.Bridge {
@@ -351,6 +355,27 @@ func (r netLossRule) Evaluate(_ context.Context, ac *interfaces.AnalysisContext)
 	return []models.Finding{f}, nil
 }
 
+// dustWei is 0.0001 ETH: a tiny fee, often less than the transaction costs.
+// Fake claim pages ask for more.
+var dustWei = big.NewInt(100_000_000_000_000)
+
+// nextToNothing reports whether all that leaves the wallet is a tiny amount
+// of the native currency.
+func nextToNothing(ac *interfaces.AnalysisContext, outs []models.AssetTransfer) bool {
+	sum := new(big.Int)
+	for _, t := range outs {
+		v, ok := new(big.Int).SetString(string(t.Amount), 10)
+		if !ok || t.Asset.Kind != models.AssetNative {
+			return false
+		}
+		sum.Add(sum, v)
+	}
+	if v := ac.Tx.Value; v != nil && v.Cmp(sum) > 0 {
+		sum = v
+	}
+	return sum.Cmp(dustWei) < 0
+}
+
 // --- TXS-VALUE-004 ----------------------------------------------------------
 
 type valueToNonPayableRule struct{}
@@ -363,7 +388,7 @@ func (valueToNonPayableRule) Metadata() models.RuleMetadata {
 		DefaultSeverity:    models.SeverityMedium,
 		DefaultConfidence:  models.ConfidenceHigh,
 		Mitigation:         "Check why this call needs native currency. Token approvals and transfers never require it.",
-		FalsePositiveNotes: "Many legitimate unrecognized functions are payable (mints, deposits, bridge fees). Confidence is low for unrecognized functions.",
+		FalsePositiveNotes: "Many legitimate unrecognized functions are payable (mints, deposits, bridge fees). Confidence is low for unrecognized functions, and so is the severity below 0.0001 ETH.",
 	}
 }
 
@@ -389,6 +414,9 @@ func (r valueToNonPayableRule) Evaluate(_ context.Context, ac *interfaces.Analys
 			f.Confidence = models.ConfidenceLow
 			f.Source = models.SourceHeuristic
 			f.Description = fmt.Sprintf("%s wei sent with unrecognized function %s.", tc.Value, c.Selector)
+			if tc.Value.Cmp(dustWei) < 0 {
+				f.Severity = models.SeverityLow
+			}
 		case c.Kind == models.CallContract && nonPayableStandards[c.Standard]:
 			f.Description = fmt.Sprintf("%s wei sent with %s, which standard %s contracts do not accept payment for.", tc.Value, c.Signature, c.Standard)
 		default:

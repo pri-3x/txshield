@@ -2,11 +2,13 @@ package signature
 
 import (
 	"bytes"
+	"encoding/hex"
 	"errors"
 	"fmt"
 	"math/big"
 	"net/url"
 	"regexp"
+	"slices"
 	"strings"
 	"unicode"
 	"unicode/utf8"
@@ -64,6 +66,14 @@ const (
 	// 0x v4 (LibNativeOrder.sol)
 	type0xLimit = "LimitOrder(address makerToken,address takerToken,uint128 makerAmount,uint128 takerAmount,uint128 takerTokenFeeAmount,address maker,address taker,address sender,address feeRecipient,bytes32 pool,uint64 expiry,uint256 salt)"
 	type0xRFQ   = "RfqOrder(address makerToken,address takerToken,uint128 makerAmount,uint128 takerAmount,address maker,address taker,address txOrigin,bytes32 pool,uint64 expiry,uint256 salt)"
+	// 0x orders for NFTs (LibNFTOrder.sol)
+	nftOrderTail  = "Fee(address recipient,uint256 amount,bytes feeData)Property(address propertyValidator,bytes propertyData)"
+	nftOrderHead  = "(uint8 direction,address maker,address taker,uint256 expiry,uint256 nonce,address erc20Token,uint256 erc20TokenAmount,Fee[] fees,"
+	type0xERC721  = "ERC721Order" + nftOrderHead + "address erc721Token,uint256 erc721TokenId,Property[] erc721TokenProperties)" + nftOrderTail
+	type0xERC1155 = "ERC1155Order" + nftOrderHead + "address erc1155Token,uint256 erc1155TokenId,Property[] erc1155TokenProperties,uint128 erc1155TokenAmount)" + nftOrderTail
+
+	// Blur's current exchange (exchangeV2/Signatures.sol)
+	typeBlurV2 = "Order(address trader,address collection,bytes32 listingsRoot,uint256 numberOfListings,uint256 expirationTime,uint8 assetType,FeeRate makerFee,uint256 salt,uint8 orderType,uint256 nonce)FeeRate(address recipient,uint16 rate)"
 	// Blur (OrderStructs.sol)
 	typeBlur = "Order(address trader,uint8 side,address matchingPolicy,address collection,uint256 tokenId,uint256 amount,address paymentToken,uint256 price,uint256 listingTime,uint256 expirationTime,Fee[] fees,uint256 salt,bytes extraParams,uint256 nonce)Fee(uint16 rate,address recipient)"
 
@@ -86,7 +96,7 @@ const (
 	typeSafeTx = "SafeTx(address to,uint256 value,bytes data,uint8 operation,uint256 safeTxGas,uint256 baseGas,uint256 gasPrice,address gasToken,address refundReceiver,uint256 nonce)"
 )
 
-var bulkOrder = regexp.MustCompile(`^BulkOrder\(OrderComponents(\[2\])+$`)
+var bulkOrder = regexp.MustCompile(`^BulkOrder\(OrderComponents(\[2?\])+$`)
 
 var (
 	// cowSettlement settles CoW Swap orders; it has this address on every network.
@@ -258,8 +268,14 @@ func (r *reader) classify(t *typed) {
 		r.limitOrder("1inch", "makerAsset", "takerAsset", "makingAmount", "takingAmount")
 	case ts == type0xLimit || ts == type0xRFQ:
 		r.limitOrder("0x", "makerToken", "takerToken", "makerAmount", "takerAmount")
+	case ts == type0xERC721:
+		r.nftOrder("erc721", models.AssetERC721)
+	case ts == type0xERC1155:
+		r.nftOrder("erc1155", models.AssetERC1155)
 	case ts == typeBlur:
 		r.blurOrder()
+	case ts == typeBlurV2:
+		r.blurListing()
 	case ts == typeMorphoAuth:
 		r.control("morpho", "authorizer", "authorized", "isAuthorized", "deadline", approvals.PowerAccount)
 	case ts == typeCompoundAuth:
@@ -388,10 +404,17 @@ func (r *reader) orders() {
 		}
 		cons, _ := param(c, "consideration")
 		for _, it := range structs(cons) {
-			if to := addrOf(it, "recipient"); to == o.Offerer {
+			to := addrOf(it, "recipient")
+			if to == o.Offerer {
 				o.Incoming = append(o.Incoming, item(it, false, "", to))
-			} else {
-				o.Others = append(o.Others, item(it, false, "", to))
+				continue
+			}
+			other := item(it, false, "", to)
+			o.Others = append(o.Others, other)
+			// An order that hands the offered item to someone by name is a
+			// private sale: only that account can accept it.
+			if slices.ContainsFunc(o.Outgoing, func(a models.SignedAsset) bool { return a.Asset == other.Asset }) {
+				o.OnlyFor = other.To
 			}
 		}
 		f.Orders = append(f.Orders, o)
@@ -478,6 +501,60 @@ func (r *reader) limitOrder(app, giveToken, getToken, giveAmount, getAmount stri
 	r.oneOrder(interfaces.SignedOrder{Offerer: maker, PassesOn: extended && receiver != maker, Outgoing: []models.SignedAsset{{
 		Asset: models.AssetRef{Kind: models.AssetERC20, Address: r.addr(giveToken)}, Amount: models.QuantityFromBig(r.big(giveAmount)), From: maker,
 	}}}, models.SignedAsset{Asset: currency(r.addr(getToken)), Amount: models.QuantityFromBig(r.big(getAmount)), To: receiver})
+}
+
+// nftOrder reads an order of the 0x protocol to sell (direction 0) or buy
+// (direction 1) an NFT. The buyer pays the fees on top of the price.
+func (r *reader) nftOrder(prefix string, kind models.AssetKind) {
+	r.sum.Kind, r.sum.Standard = models.SignatureMarketplaceOrder, "0x"
+	r.validUntil(r.big("expiry"), false)
+	maker := r.addr("maker")
+	nft := models.SignedAsset{Asset: models.AssetRef{Kind: kind, Address: r.addr(prefix + "Token"), TokenID: models.QuantityFromBig(r.big(prefix + "TokenId"))}, Amount: "1"}
+	if kind == models.AssetERC1155 {
+		nft.Amount = models.QuantityFromBig(r.big("erc1155TokenAmount"))
+	}
+	paid := new(big.Int).Set(r.big("erc20TokenAmount"))
+	price := models.SignedAsset{Asset: currency(r.addr("erc20Token"))}
+	o := interfaces.SignedOrder{Offerer: maker}
+	if taker := common.HexToAddress(r.addr("taker")); taker != (common.Address{}) {
+		o.OnlyFor = taker.Hex()
+	}
+	if r.big("direction").Sign() == 0 {
+		r.sum.Description = "Sell an NFT through the 0x protocol"
+		nft.From, price.To, price.Amount = maker, maker, models.QuantityFromBig(paid)
+		o.Outgoing = []models.SignedAsset{nft}
+		r.oneOrder(o, price)
+		return
+	}
+	r.sum.Description = "Buy an NFT through the 0x protocol"
+	for _, fee := range r.list("fees") {
+		paid.Add(paid, bigOf(fee, "amount"))
+	}
+	if len(r.list(prefix+"TokenProperties")) > 0 {
+		nft.Asset.TokenID = "" // any token that has the properties
+	}
+	price.From, nft.To, price.Amount = maker, maker, models.QuantityFromBig(paid)
+	o.Outgoing = []models.SignedAsset{price}
+	r.oneOrder(o, nft)
+}
+
+// blurListing reads an order for Blur's current exchange. It names the
+// collection, but the tokens and their prices are only there as a hash.
+func (r *reader) blurListing() {
+	r.validUntil(r.big("expirationTime"), false)
+	collection, n := r.addr("collection"), r.big("numberOfListings")
+	text := fmt.Sprintf("List %s NFT(s) of collection %s for sale on Blur, at prices that the message does not show", n, collection)
+	if r.big("orderType").Sign() != 0 {
+		text = fmt.Sprintf("Bid for %s NFT(s) of collection %s on Blur, at prices that the message does not show", n, collection)
+	}
+	severity := models.SeverityMedium
+	if r.out.Facts.OriginHost == "" { // nobody said that this is not Blur
+		severity = models.SeverityLow
+	}
+	r.act(models.SignatureMarketplaceOrder, "Blur", blurSites, severity, text, collection)
+	if trader := r.addr("trader"); common.HexToAddress(trader) != r.in.From {
+		r.warn("the order is made by %s, not by the signing account", trader)
+	}
 }
 
 // blurOrder reads a listing (side 1) or a bid (side 0) on Blur.
@@ -731,13 +808,27 @@ const maxText = 16 << 10
 
 var bareHash = regexp.MustCompile(`^\s*(0x)?[0-9a-fA-F]{64}\s*$`)
 
-func (r *reader) message() {
-	data := []byte(r.in.Message)
-	if strings.HasPrefix(r.in.Message, "0x") {
-		if b, err := hexutil.Decode(r.in.Message); err == nil {
-			data = b
-		}
+// messageBytes returns what a wallet signs. Like MetaMask, it takes hex for
+// hex even without the "0x" in front or with a digit missing. Without "0x"
+// that is only done when it gives readable text: another wallet would sign
+// the letters as they are, and a short code is not binary data.
+func messageBytes(msg string) []byte {
+	digits, marked := strings.CutPrefix(msg, "0x")
+	if !marked {
+		digits, marked = strings.CutPrefix(msg, "0X")
 	}
+	if len(digits)%2 == 1 {
+		digits = "0" + digits
+	}
+	b, err := hex.DecodeString(digits)
+	if err != nil || !marked && (len(b) == 0 || !readable(string(b))) {
+		return []byte(msg)
+	}
+	return b
+}
+
+func (r *reader) message() {
+	data := messageBytes(r.in.Message)
 	text := string(data)
 	hash := len(data) == 32 && !readable(text)
 	switch {
