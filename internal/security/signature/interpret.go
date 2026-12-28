@@ -821,7 +821,7 @@ func messageBytes(msg string) []byte {
 		digits = "0" + digits
 	}
 	b, err := hex.DecodeString(digits)
-	if err != nil || (!marked && !(len(b) > 0 && readable(string(b)))) {
+	if err != nil || !marked && (len(b) == 0 || !readable(string(b))) {
 		return []byte(msg)
 	}
 	return b
